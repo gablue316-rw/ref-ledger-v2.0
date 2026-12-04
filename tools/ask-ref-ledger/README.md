@@ -4,9 +4,8 @@ Ask Ref Ledger appears in the website sidebar and the mobile app menu. Both clie
 
 ## Set up development
 
-1. Connect mongosh to the development MongoDB deployment, select the development database, then run `load("tools/ask-ref-ledger/seed-faq.js")` from the repository root. This creates the `refLedgerFAQ` collection and text index, and inserts five starter FAQs. Running it again preserves edits to existing entries.
-2. Set `GROQ_API_KEY` in the Go server environment and restart the server. Optionally use `GROQ_MODEL` to select a different Groq model. It defaults to `openai/gpt-oss-20b`.
-3. Sign in on web and Android. Try “How do I filter my games by official?” and check that the response includes the matching FAQ.
+1. Set `GROQ_API_KEY` in the Go server environment and restart the server. Optionally use `GROQ_MODEL` to select a different Groq model. It defaults to `openai/gpt-oss-20b`.
+2. Sign in on web and Android. Try “How do I filter my games by official?” and check that the response includes the matching FAQ.
 
 ## Manage FAQs
 
