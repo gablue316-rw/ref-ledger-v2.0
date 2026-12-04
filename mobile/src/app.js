@@ -11,6 +11,7 @@ import {login, logout, apiGet, apiRequest, registerAccount, sessionEndedEvent} f
 import {createAnnouncementBanner,startAnnouncementLoop,announcementURL} from './announcements.js';
 import {config} from './config.js';
 import {summarize,dashboardURL,assignmentEarnings} from './data.js';
+import {pendingGameWindow,countPendingGames} from './pending-games.js';
 import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
@@ -97,9 +98,37 @@ const announcements=createAnnouncementBanner({banner:$('announcement-banner'),te
  },
  watch:apply=>startAnnouncementLoop({apply,request:known=>apiRequest(announcementURL(config.apiBase,known),'GET',undefined,{},35000)})});
 
+function showPendingCounts({today='—',tomorrow='—',week='—'}={},error=''){
+ $('pending-today').textContent=today;
+ $('pending-tomorrow').textContent=tomorrow;
+ $('pending-week').textContent=week;
+ const status=$('pending-games-message');
+ status.textContent=error;
+ status.hidden=!error;
+}
+
+async function loadPendingCounts(current){
+ try{
+  const window=pendingGameWindow();
+  const response=await apiGet(dashboardURL(config.apiBase,{
+   status:'Pending',begindate:window.today,enddate:window.through
+  }));
+  if(current!==generation)return;
+  if(response.status===404&&response.data?.message==='No games were found matching your search criteria.'){
+   showPendingCounts({today:0,tomorrow:0,week:0});
+   return;
+  }
+  if(response.status!==200||!Array.isArray(response.data))throw new Error('Invalid pending games response');
+  showPendingCounts(countPendingGames(response.data,window));
+ }catch{
+  if(current===generation)showPendingCounts(undefined,'Unable to load pending counts. Tap Refresh to retry.');
+ }
+}
+
 function clearDashboard() {
  announcements.stop();
  ++generation;
+ showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
  expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
@@ -235,10 +264,12 @@ async function load(){
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);
   render(r.data);
-  try{await refreshOfficialFilter(current);}
-  catch{
-   if(current===generation)message('Unable to load the Official filter. Tap Refresh to retry.');
-  }
+  await Promise.all([
+   loadPendingCounts(current),
+   refreshOfficialFilter(current).catch(()=>{
+    if(current===generation)message('Unable to load the Official filter. Tap Refresh to retry.');
+   })
+  ]);
  }catch(error){
   if(current===generation){
    gameActions.reset();
