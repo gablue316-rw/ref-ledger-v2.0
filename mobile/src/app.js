@@ -1,3 +1,4 @@
+import {bindAskRefLedger} from './ask-ref-ledger.js';
 import {loadCatalog,bindGameFilters} from './catalog.js';
 import {version as appVersion} from '../package.json';
 document.getElementById('app-version').textContent=`Version ${appVersion}`;
@@ -29,6 +30,7 @@ let gameFilters=bindGameFilters($('filters'),{sports:[],associations:[],sites:[]
 const reports=createReports($('reports-root'));
 const payments=createPayments($('payments-root'));
 const settings=createSettings($('settings-root'));
+const clearHelp=bindAskRefLedger($('help-form'),$('help-result'));
 async function refreshOfficialFilter(current){
  const response=await apiGet(new URL('/api/mobile/officials',config.apiBase).href);
  if(current!==generation)return;
@@ -45,7 +47,7 @@ const catalogs=Object.fromEntries([['officials','official'],['associations','ass
 const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
 function showPage(page){
  activePage=page;closeMenu();
- const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings'};
+ const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger'};
  $('page-title').textContent=titles[page];
  $('dashboard').hidden=page!=='games';
  for(const p of Object.keys(titles)){
@@ -67,6 +69,7 @@ $('nav-expenses').onclick=()=>showPage('expenses');
 $('nav-reports').onclick=()=>showPage('reports');
 $('nav-payments').onclick=()=>showPage('payments');
 $('nav-settings').onclick=()=>showPage('settings');
+$('nav-help').onclick=()=>showPage('help');
 for(const page of Object.keys(catalogs))$(`nav-${page}`).onclick=()=>showPage(page);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
 document.addEventListener('click',e=>{if(!$('navigation').contains(e.target))closeMenu();});
@@ -83,7 +86,7 @@ function updateControls() {
  for (const id of ['login','reauth','logout','refresh']) $(id).disabled=busy||authBusy;
  signupButton.disabled=busy||authBusy;
  gameActions.setDisabled(busy||authBusy||!canWrite);
- for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','clear-game-filters'])$(id).disabled=busy||authBusy;
+ for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','clear-game-filters'])$(id).disabled=busy||authBusy;
  $('add-game').disabled=busy||authBusy||!canWrite;
  reports.setCanWrite(canWrite);
  payments.setCanWrite(canWrite);
@@ -130,6 +133,7 @@ function clearDashboard() {
  ++generation;
  showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
+ clearHelp();$('help-page').hidden=true;
  expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
  for(const [page,catalog] of Object.entries(catalogs)){catalog.clear();$(`${page}-page`).hidden=true;}
