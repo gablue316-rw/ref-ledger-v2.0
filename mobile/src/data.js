@@ -33,7 +33,7 @@ export function authorizationParameters(config, signup=false, forceCredentials=f
 export function dashboardURL(base,filters) {
  const url=new URL('/api/mobile/dashboard',base);
  if(url.protocol!=='https:')throw new Error('HTTPS is required.');
- for(const key of ['status','sport','association','begindate','enddate','taxYear','gameId','site','level','home','visitor','assignor']) {
+ for(const key of ['status','sport','association','begindate','enddate','taxYear','gameId','site','level','home','visitor','assignor','official']) {
   const values=Array.isArray(filters[key])?filters[key]:[filters[key]];
   for(const value of values)if(value)url.searchParams.append(key,value);
  }
