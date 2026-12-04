@@ -26,6 +26,10 @@ func mobileAccountHandler(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func mobileAccountHandlerWithTimeout(next http.HandlerFunc, timeout time.Duration) http.HandlerFunc {
+	return mobileAccountHandlerWithPolicy(next, timeout, mobileMethodAllowed)
+}
+
+func mobileAccountHandlerWithPolicy(next http.HandlerFunc, timeout time.Duration, allowed func(string, string) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodDelete {
@@ -58,7 +62,7 @@ func mobileAccountHandlerWithTimeout(next http.HandlerFunc, timeout time.Duratio
 			return
 		}
 		setHTTPLogIdentity(ctx, user.TenantID, user.Username)
-		if !mobileMethodAllowed(user.Role, r.Method) {
+		if !allowed(user.Role, r.Method) {
 			http.Error(w, "This account has read-only access", 403)
 			return
 		}
