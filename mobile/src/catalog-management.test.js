@@ -25,6 +25,33 @@ const form=()=>document.body.walk().find(node=>node.tagName==='FORM');
 const input=(node,key)=>node.elements.find(item=>item.name===key);
 const submit=async node=>node.onsubmit({preventDefault(){}});
 
+test('officials are displayed by last name then first name on load and refresh',async()=>{
+ let rows=[
+  {id:1,firstName:'Aaron',lastName:'Zulu'},
+  {id:2,firstName:'Zoe',lastName:'adams'},
+  {id:3,firstName:'Mary Jane',lastName:'Baker'},
+  {id:4,firstName:'amy',lastName:'Adams'}
+ ];
+ const root=new Node('div'),catalog=createCatalogManagement('official',root,async()=>{},async()=>rows.map(row=>({...row})));
+ const names=()=>root.walk().filter(node=>node.tagName==='H3').map(node=>node.textContent);
+ await catalog.load();
+ assert.deepEqual(names(),['amy Adams','Zoe adams','Mary Jane Baker','Aaron Zulu']);
+ rows.push({id:5,firstName:'Ben',lastName:'Adams'});
+ await button(root,'Refresh').onclick();
+ assert.deepEqual(names(),['amy Adams','Ben Adams','Zoe adams','Mary Jane Baker','Aaron Zulu']);
+});
+
+test('other catalogs retain their name ordering',async()=>{
+ for(const [type,rows,expected] of [
+  ['site',[{name:'Zulu'},{name:'Alpha'}],['Alpha','Zulu']],
+  ['association',[{id:'Z'},{id:'A'}],['A','Z']]
+ ]){
+  const root=new Node('div'),catalog=createCatalogManagement(type,root,async()=>{},async()=>rows);
+  await catalog.load();
+  assert.deepEqual(root.walk().filter(node=>node.tagName==='H3').map(node=>node.textContent),expected);
+ }
+});
+
 test('catalog saves, preserves failed input, refreshes selectors, and retains blocked rows',async()=>{
  document.body.replaceChildren();
  let rows=[],failSave=true,blocked=true,refreshes=0,confirmText='';

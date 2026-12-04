@@ -33,3 +33,11 @@ test('normal login keeps existing connection choice and signup behavior',()=> {
  assert.deepEqual(authorizationParameters({audience:'api'}),{audience:'api'});
  assert.deepEqual(authorizationParameters({audience:'api'},true),{audience:'api',screen_hint:'signup',prompt:'login'});
 });
+
+test('dashboard query combines multiple officials with other filters and omits cleared officials',()=>{
+ const base='https://example.com';
+ const url=new URL(dashboardURL(base,{official:['Alex Smith','Taylor Jones'],status:['Pending']}));
+ assert.deepEqual(url.searchParams.getAll('official'),['Alex Smith','Taylor Jones']);
+ assert.deepEqual(url.searchParams.getAll('status'),['Pending']);
+ assert.equal(new URL(dashboardURL(base,{official:[]})).searchParams.has('official'),false);
+});

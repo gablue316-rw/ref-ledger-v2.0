@@ -50,7 +50,10 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    const data=await send(url('records'));
    if(current!==generation)return;
    if(!Array.isArray(data))throw new Error('Unable to read records. Please retry.');
-   refresh.textContent='Refresh';records=data.sort((a,b)=>name(type,a).localeCompare(name(type,b)));
+   refresh.textContent='Refresh';records=data.sort((a,b)=>type==='official'
+    ?String(a.lastName??'').localeCompare(String(b.lastName??''),undefined,{sensitivity:'base'})||
+     String(a.firstName??'').localeCompare(String(b.firstName??''),undefined,{sensitivity:'base'})
+    :name(type,a).localeCompare(name(type,b)));
    setMessage(records.length?'':`No ${definition.title.toLowerCase()}s found.`);render();
   }catch(error){if(current===generation){records=[];refresh.textContent='Retry';setMessage(error.message||'Unable to load records. Please retry.',true);}}
   finally{if(current===generation){busy=false;controls();render();}}
