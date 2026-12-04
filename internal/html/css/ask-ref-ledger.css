@@ -1,0 +1,9 @@
+body { background: #f3f6f8; color: #172d3e; font: 16px system-ui, sans-serif; }
+.ask-ref-ledger { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+#help-form { display: grid; gap: .75rem; }
+#help-form input, #help-form button { font: inherit; padding: .75rem; border-radius: .5rem; }
+#help-form input { border: 1px solid #8297a4; }
+#help-form button { justify-self: start; border: 0; color: white; background: #146b71; }
+#help-result article { padding: 1rem; margin-top: 1rem; border-radius: .5rem; background: white; }
+#help-result h2 { font-size: 1rem; margin-top: 0; }
+#help-result p { white-space: pre-wrap; }

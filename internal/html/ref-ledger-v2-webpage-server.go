@@ -8303,6 +8303,11 @@ func main() {
 		http.ServeFile(w, r, "./internal/html/officials.html")
 	}))
 
+	mux.HandleFunc("/ask-ref-ledger", authRequired(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./internal/html/ask-ref-ledger.html")
+	}))
+	mux.HandleFunc("/api/ask-ref-ledger", authRequired(askRefLedger))
+
 	mux.HandleFunc("/contact", authRequired(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./internal/html/contact.html")
 	}))
@@ -8444,6 +8449,7 @@ func main() {
 	mux.HandleFunc("/api/game-update", authRequired(readOnlyForbidden(UpdateGame)))
 	mux.HandleFunc("/api/dashboard", GetGames)
 	mux.HandleFunc("/api/mobile/dashboard", MobileDashboard)
+	mux.HandleFunc("/api/mobile/ask-ref-ledger", mobileAccountHandlerWithPolicy(askRefLedger, 15*time.Second, func(string, string) bool { return true }))
 	mux.HandleFunc("/api/mobile/session", MobileSession)
 	mux.HandleFunc("/api/announcements/current", webAnnouncementCurrent)
 	mux.HandleFunc("/api/announcements/events", webAnnouncementEvents)
