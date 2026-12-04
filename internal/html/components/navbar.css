@@ -34,7 +34,7 @@ body.has-ledger-sidebar {
 
     width: var(--ledger-sidebar-width);
     height: 100dvh;
-    padding: 30px 22px 22px;
+    padding: 16px 18px 12px;
     margin: 0;
 
     overflow-y: auto;
@@ -62,7 +62,7 @@ body.has-ledger-sidebar {
 }
 
 #main-navbar .sidebar-caption {
-    margin: 10px 0 30px;
+    margin: 4px 0 10px;
 
     color: #c3d5e5;
     font-size: 12px;
@@ -75,7 +75,7 @@ body.has-ledger-sidebar {
     flex: 0 0 auto;
     flex-direction: column;
     align-items: stretch;
-    gap: 5px;
+    gap: 2px;
 
     width: 100%;
     min-width: 0;
@@ -89,14 +89,14 @@ body.has-ledger-sidebar {
     gap: 14px;
 
     min-width: 0;
-    min-height: 43px;
-    padding: 10px 12px;
+    min-height: 31px;
+    padding: 5px 10px;
 
     color: #e1eaf1;
     border-left: 4px solid transparent;
     border-radius: 8px;
 
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 400;
     text-decoration: none;
 }
@@ -129,7 +129,7 @@ body.has-ledger-sidebar {
 }
 
 #main-navbar .nav-links a > span:not(.nav-icon-wrapper) {
-    font-size: 15px;
+    font-size: inherit;
     font-weight: 400;
     white-space: nowrap;
 }
@@ -169,13 +169,13 @@ body.has-ledger-sidebar {
     gap: 10px;
 
     margin-top: auto;
-    padding: 22px 0 0;
+    padding: 8px 0 0;
 
     border-top: 1px solid #365363;
 }
 
 #main-navbar .nav-links + .user-profile {
-    margin-top: 24px;
+    margin-top: 8px;
 }
 
 #main-navbar .user-avatar {
