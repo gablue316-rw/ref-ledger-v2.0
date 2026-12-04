@@ -28,7 +28,19 @@ let gameFilters=bindGameFilters($('filters'),{sports:[],associations:[],sites:[]
 const reports=createReports($('reports-root'));
 const payments=createPayments($('payments-root'));
 const settings=createSettings($('settings-root'));
-const catalogs=Object.fromEntries([['officials','official'],['associations','association'],['sites','site']].map(([page,type])=>[page,createCatalogManagement(type,$(`${page}-root`),async()=>{const current=generation,catalog=await loadCatalog();if(current===generation)gameFilters.updateCatalog(catalog);})]));
+async function refreshOfficialFilter(current){
+ const response=await apiGet(new URL('/api/mobile/officials',config.apiBase).href);
+ if(current!==generation)return;
+ if(response.status!==200||(response.data!==null&&!Array.isArray(response.data)))throw new Error('Unable to load the Official filter. Tap Refresh to retry.');
+ gameFilters.updateOfficials(response.data??[]);
+}
+
+const catalogs=Object.fromEntries([['officials','official'],['associations','association'],['sites','site']].map(([page,type])=>[page,createCatalogManagement(type,$(`${page}-root`),async()=>{
+ const current=generation;
+ if(type==='official'){await refreshOfficialFilter(current);return;}
+ const catalog=await loadCatalog();
+ if(current===generation)gameFilters.updateCatalog(catalog);
+})]));
 const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
 function showPage(page){
  activePage=page;closeMenu();
@@ -57,7 +69,7 @@ $('nav-settings').onclick=()=>showPage('settings');
 for(const page of Object.keys(catalogs))$(`nav-${page}`).onclick=()=>showPage(page);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
 document.addEventListener('click',e=>{if(!$('navigation').contains(e.target))closeMenu();});
-const refreshGameCatalog=()=>{const current=generation;return catalog=>{if(current===generation)gameFilters.updateCatalog(catalog);};};
+const refreshGameCatalog=()=>{const current=generation;return (catalog,officials)=>{if(current===generation){gameFilters.updateCatalog(catalog);gameFilters.updateOfficials(officials);}};};
 $('add-game').onclick=()=>editGame(null,async()=>{await load();message('Game added successfully. Adjust the filters if it is not shown.');},refreshGameCatalog());
 const gameActions=createGameActions({container:$('games'),
  onEdit:g=>editGame(g,async text=>{await load();message(text);},refreshGameCatalog()),
@@ -88,7 +100,7 @@ const announcements=createAnnouncementBanner({banner:$('announcement-banner'),te
 function clearDashboard() {
  announcements.stop();
  ++generation;
- $('filters').reset();gameFilters.clearAll();gameFilters.setValues('status',['Pending']);
+ $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
  expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
  for(const [page,catalog] of Object.entries(catalogs)){catalog.clear();$(`${page}-page`).hidden=true;}
@@ -158,7 +170,7 @@ async function load(){
  try{
   const formData=new FormData($('filters'));
   const filters=Object.fromEntries(formData.entries());
-  for(const key of ['status','sport','association','assignor','site','level'])filters[key]=formData.getAll(key);
+  for(const key of ['status','sport','association','assignor','site','level','official'])filters[key]=formData.getAll(key);
 
   if(filters.begindate && filters.enddate &&
      filters.begindate>filters.enddate){
@@ -223,6 +235,10 @@ async function load(){
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);
   render(r.data);
+  try{await refreshOfficialFilter(current);}
+  catch{
+   if(current===generation)message('Unable to load the Official filter. Tap Refresh to retry.');
+  }
  }catch(error){
   if(current===generation){
    gameActions.reset();
