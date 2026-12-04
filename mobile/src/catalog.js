@@ -49,9 +49,9 @@ export function bindGameCatalog(inputs,catalog,saved={},creating=false){
  return refresh;
 }
 export function bindGameFilters(form,catalog){
- const keys=['status','sport','association','assignor','site','level'];
- const labels={status:'Status',sport:'Sport',association:'Association',assignor:'Assignor',site:'Site',level:'Level'};
- const allLabels={status:'All statuses',sport:'All sports',association:'All associations',assignor:'All assignors',site:'All sites',level:'All levels'};
+ const keys=['status','sport','association','assignor','site','level','official'];
+ const labels={status:'Status',sport:'Sport',association:'Association',assignor:'Assignor',site:'Site',level:'Level',official:'Official'};
+ const allLabels={status:'All statuses',sport:'All sports',association:'All associations',assignor:'All assignors',site:'All sites',level:'All levels',official:'All officials'};
  const initial=new FormData(form);
  const options={
   status:['Pending','Completed','Paid','Cancelled'],
@@ -59,25 +59,33 @@ export function bindGameFilters(form,catalog){
   association:(catalog.associations||[]).map(item=>item.id),
   assignor:[...new Set((catalog.associations||[]).flatMap(item=>['Unassigned',...(item.assignors||[])]))],
   site:catalog.sites||[],
-  level:(catalog.levels||[]).map(item=>item.name)
+  level:(catalog.levels||[]).map(item=>item.name),
+  official:[]
  };
  const controls={};
  for(const key of keys){
   controls[key]=createMultiSelect(form.querySelector(`[data-filter="${key}"]`),{
    name:key,label:labels[key],allLabel:allLabels[key],values:options[key],
+   sortValues:key==='official'?()=>0:undefined,
    selected:initial.getAll(key).length?initial.getAll(key):(key==='status'?['Pending']:[])
   });
  }
  return {
   clearAll(){for(const key of keys)controls[key].clear();},
   setValues(key,values){controls[key].setValues(values);},
+  updateOfficials(directory){
+   const names=[...directory]
+    .sort((a,b)=>a.LastName.localeCompare(b.LastName)||a.FirstName.localeCompare(b.FirstName))
+    .map(official=>[official.FirstName,official.LastName].join(' ').trim());
+   controls.official.setOptions(names);
+  },
   updateCatalog(next){
    options.sport=next.sports||[];
    options.association=(next.associations||[]).map(item=>item.id);
    options.assignor=[...new Set((next.associations||[]).flatMap(item=>['Unassigned',...(item.assignors||[])]))];
    options.site=next.sites||[];
    options.level=(next.levels||[]).map(item=>item.name);
-   for(const key of keys)controls[key].setOptions(options[key]);
+   for(const key of keys)if(key!=='official')controls[key].setOptions(options[key]);
   }
  };
 }

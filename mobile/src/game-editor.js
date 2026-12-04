@@ -95,7 +95,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    catalog=nextCatalog;directory=nextDirectory||[];
    refreshBoundCatalog(catalog,selections);
    renderRoles();
-   onCatalogChanged(catalog);
+   onCatalogChanged(catalog,directory);
   }
   function openCatalogForm(type,officialSlot,origin){
    if(working||!snapshot.canWrite)return;
