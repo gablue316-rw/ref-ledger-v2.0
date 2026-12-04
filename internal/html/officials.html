@@ -818,7 +818,6 @@ const fields = ['firstName', 'lastName', 'phone', 'email', 'address'];
 const labels = ['First Name', 'Last Name', 'Phone', 'Email', 'Address'];
 // Shared Settings CSV format and column order.
 const officialCSVHeaders = ['firstname', 'lastname', 'phone', 'email', 'address'];
-const officialNameCollator = new Intl.Collator('en', {sensitivity: 'accent'});
 let officials = [];
 let visible = [];
 let selected = new Set();
@@ -924,10 +923,7 @@ async function getOfficials() {
     } catch {
         throw new Error('The server did not return an official list.');
     }
-    return officialListFromResponse(data).map(normalize).sort((a, b) =>
-        officialNameCollator.compare(a.lastName, b.lastName) ||
-        officialNameCollator.compare(a.firstName, b.firstName)
-    );
+    return officialListFromResponse(data).map(normalize);
 }
 
 async function save(official, update = false) {
