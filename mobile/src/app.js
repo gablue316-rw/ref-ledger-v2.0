@@ -30,7 +30,18 @@ let gameFilters=bindGameFilters($('filters'),{sports:[],associations:[],sites:[]
 const reports=createReports($('reports-root'));
 const payments=createPayments($('payments-root'));
 const settings=createSettings($('settings-root'));
-const clearHelp=bindAskRefLedger($('help-form'),$('help-result'));
+const clearHelp=bindAskRefLedger($('help-form'),$('help-result'),{
+ canCreate:()=>canWrite,
+ openCatalog:(type,values,onSaved)=>catalogs[`${type}s`].openCreate(values,onSaved),
+ showGames:async(filters,created)=>{
+  if(busy||authBusy)throw new Error('Please wait for Ref Ledger to finish loading.');
+  $('filters').reset();
+  gameFilters.clearAll();
+  for(const [key,value] of Object.entries(filters))gameFilters.setValues(key,[value]);
+  showPage('games');
+  await load(created);
+ }
+});
 async function refreshOfficialFilter(current){
  const response=await apiGet(new URL('/api/mobile/officials',config.apiBase).href);
  if(current!==generation)return;
@@ -193,7 +204,7 @@ function render(games){
  message(games.length?'':'No games match these filters.');
 }
 
-async function load(){
+async function load(created = []){
  if(busy)return;
  busy=true;
  const current=++generation;
@@ -268,6 +279,9 @@ async function load(){
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);
   render(r.data);
+  if(Array.isArray(created)&&created.length){
+   message(`Added ${created.join(" and ")}. ${r.data.length?"See the filtered results below.":"No games match these filters yet."}`);
+  }
   await Promise.all([
    loadPendingCounts(current),
    refreshOfficialFilter(current).catch(()=>{

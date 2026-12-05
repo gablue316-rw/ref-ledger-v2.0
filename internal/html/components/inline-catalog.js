@@ -106,6 +106,7 @@
     let activeType = "";
     let originSelect = null;
     let pendingLevel = null;
+    let afterSave = null;
     let busy = false;
 
     function catalogType(select) {
@@ -201,6 +202,7 @@
         form.reset();
         fields.replaceChildren();
         pendingLevel = null;
+        afterSave = null;
         setError("");
         activateButton.hidden = true;
         saveButton.hidden = false;
@@ -245,13 +247,17 @@
         }
     }
 
-    async function openModal(button) {
-        activeType = button.dataset.inlineCatalogType;
-        originSelect = button.previousElementSibling;
-        if (!(originSelect instanceof HTMLSelectElement)) return;
+    async function openModal(type, select, defaults = {}, onSaved = null) {
+        if (dialog.open) return;
+        activeType = type;
+        originSelect = select;
+        afterSave = onSaved;
         pendingLevel = null;
         form.reset();
         fields.innerHTML = formHTML[activeType];
+        for (const input of fields.querySelectorAll("input")) {
+            if (Object.hasOwn(defaults, input.name)) input.value = defaults[input.name];
+        }
         title.textContent = `New ${names[activeType]}`;
         saveButton.textContent = activeType === "sport" ? "Activate & select" : "Save";
         saveButton.hidden = false;
@@ -276,8 +282,13 @@
         const button = event.target.closest(".inline-catalog-action");
         if (!button) return;
         event.preventDefault();
-        openModal(button);
+        const select = button.previousElementSibling;
+        if (select instanceof HTMLSelectElement) openModal(button.dataset.inlineCatalogType, select);
     });
+
+    window.openInlineCatalog = (type, defaults, onSaved) => {
+        if (type === "official" || type === "site") openModal(type, null, defaults, onSaved);
+    };
 
     function formValues() {
         return Object.fromEntries(new FormData(form).entries());
@@ -510,6 +521,12 @@
                     association: "/api/associations"
                 }[activeType];
                 await post(endpoint, payload);
+                if (afterSave) {
+                    const onSaved = afterSave;
+                    closeModal(true);
+                    onSaved(payload);
+                    return;
+                }
                 await refreshCatalog(activeType, payload);
             }
             closeModal(true);

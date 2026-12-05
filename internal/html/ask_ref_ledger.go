@@ -26,8 +26,10 @@ type helpArticle struct {
 }
 
 type helpReply struct {
-	Answer   string        `json:"answer,omitempty"`
-	Articles []helpArticle `json:"articles"`
+	GameFilters []askGameFilter `json:"gameFilters,omitempty"`
+	CanCreate   bool            `json:"canCreate,omitempty"`
+	Answer      string          `json:"answer,omitempty"`
+	Articles    []helpArticle   `json:"articles"`
 }
 
 func askRefLedger(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +61,26 @@ func askRefLedger(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
+	if queries := parseAskGames(question); len(queries) > 0 {
+		tenant, err := getTenantId(r)
+		if err != nil || tenant == "" || tenant == "na" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		filters, err := lookupAskGameFilters(ctx, tenant, queries)
+		if err != nil {
+			http.Error(w, "Game search is temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		canCreate, isMobile := r.Context().Value(mobileWriteContextKey{}).(bool)
+		if !isMobile {
+			session, ok := authenticatedSession(r)
+			canCreate = ok && session.Role != "readonly"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(helpReply{Articles: []helpArticle{}, GameFilters: filters, CanCreate: canCreate})
+		return
+	}
 	repo := database.Client.Database(database.Database).Collection(faqCollection)
 	cursor, err := repo.Find(ctx, bson.M{"published": true, "$text": bson.M{"$search": question}},
 		options.Find().SetSort(bson.D{{Key: "score", Value: bson.M{"$meta": "textScore"}}, {Key: "_id", Value: 1}}).
