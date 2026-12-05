@@ -1,3 +1,5 @@
+import {renderAskGameActions} from './ask-game-actions.js';
+
 const form = document.getElementById('help-form');
 const result = document.getElementById('help-result');
 const submit = form.querySelector('button');
@@ -16,8 +18,23 @@ form.addEventListener('submit', async event => {
         });
         if (response.status === 401) throw new Error('Please sign in again.');
         if (!response.ok) throw new Error('Help is temporarily unavailable. Please try again.');
-        const {answer, articles} = await response.json();
+        const {answer, articles, gameFilters, canCreate} = await response.json();
         result.replaceChildren();
+        if (gameFilters?.length) {
+            renderAskGameActions(result, gameFilters, {
+                canCreate,
+                openCatalog: (kind, values, onSaved) => window.openInlineCatalog(kind, values, onSaved),
+                showGames: (filters, created) => {
+                    const target = new URL('/dashboard', window.location.origin);
+                    const params = new URLSearchParams(filters);
+                    for (const name of created) params.append('added', name);
+                    target.hash = 'ask-games?' + params;
+                    window.location.assign(target);
+                },
+                editQuestion: () => form.elements.question.focus()
+            });
+            return;
+        }
         if (!articles.length) result.textContent = 'No matching help articles. Try different keywords.';
         if (answer) {
             const summary = document.createElement('p');
