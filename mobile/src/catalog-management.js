@@ -73,14 +73,14 @@ export function createCatalogManagement(type,root,onChanged,send=request){
   catch(error){if(current===generation)setMessage(error.message||'Unable to delete. Please retry.',true);}
   finally{if(canWrite){busy=false;controls();render();}}
  }
- function openForm(record){
+ function openForm(record,prefill={},onSaved){
   if(busy||dialog||!canWrite)return;
   dialog=element('dialog');dialog.className='catalog-editor';
   const editor=dialog,current=generation;
   const form=element('form');form.append(element('h2',`${record?'Edit':'Add'} ${definition.title.toLowerCase()}`));
   for(const [key,labelText,required] of definition.fields){
    const label=element('label',labelText),input=element('input');input.name=key;input.type=key==='email'?'email':key==='phone'?'tel':'text';
-   input.required=!!required;input.readOnly=!!record&&definition.identity.includes(key);input.value=record?.[key]??'';
+   input.required=!!required;input.readOnly=!!record&&definition.identity.includes(key);input.value=record?.[key]??prefill[key]??'';
    label.append(input);form.append(label);
   }
   const error=element('p');error.className='catalog-error';error.setAttribute('role','alert');
@@ -98,10 +98,11 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    try{
     await send(url(record?'records':'create',record),record?'PUT':'POST',record?{...values,version:record.version}:values);
     saving=false;if(current!==generation)return;close();await changed();
+    if(generation===current+1)onSaved?.(values);
    }catch(saveError){if(current!==generation)return;error.textContent=saveError.message||'Unable to save. Please retry.';saving=false;busy=false;controls();render();for(const control of form.elements)control.disabled=false;}
   };
   dialog.showModal();form.querySelector('input')?.focus();
  }
  add.onclick=()=>openForm(null);refresh.onclick=load;
- return {load,setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
+ return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
 }
