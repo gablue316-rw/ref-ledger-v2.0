@@ -7,3 +7,5 @@ body { background: #f3f6f8; color: #172d3e; font: 16px system-ui, sans-serif; }
 #help-result article { padding: 1rem; margin-top: 1rem; border-radius: .5rem; background: white; }
 #help-result h2 { font-size: 1rem; margin-top: 0; }
 #help-result p { white-space: pre-wrap; }
+.ask-game-actions fieldset { margin: 0 0 .75rem; border: 1px solid #8297a4; border-radius: .5rem; }
+.ask-game-actions button { margin: .25rem .5rem .25rem 0; padding: .45rem .7rem; font: inherit; border: 1px solid #146b71; border-radius: .4rem; color: #12565c; background: white; cursor: pointer; }

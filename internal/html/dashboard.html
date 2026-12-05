@@ -893,6 +893,7 @@ body {
         </button>
     </div>
 
+    <p id="askCatalogConfirmation" role="status" hidden></p>
     <div
         id="dashboardMessage"
         class="dashboard-message"
@@ -2600,13 +2601,50 @@ function populateOfficialFilter(groupName, officials) {
 
 document.addEventListener("DOMContentLoaded", async function () {
     await loadStatusTypes();
-    loadSites();
+    const sitesReady = loadSites();
     loadAssociations();
     loadAssignors();
-    loadOfficials();
+    const officialsReady = loadOfficials();
     loadLevels();
     loadSports();
-    loadPendingGamesTable();
+    if (!location.hash.startsWith("#ask-games?")) {
+        loadPendingGamesTable();
+        return;
+    }
+
+    const requested = new URLSearchParams(location.hash.slice("#ask-games?".length));
+    history.replaceState(history.state, "", location.pathname + location.search);
+    await Promise.all([sitesReady, officialsReady]);
+    const selected = [];
+    for (const group of ["site", "official"]) {
+        const name = requested.get(group);
+        if (!name) continue;
+        const options = [...document.querySelectorAll(`input[name="${group}"]`)];
+        const matches = options.filter(option => option.value === name);
+        if (!matches.length) {
+            showMessage(`Unable to load the ${group} filter for ${name}. Try another search.`, "info");
+            return;
+        }
+        selected.push(...matches);
+    }
+    if (!selected.length) {
+        loadPendingGamesTable();
+        return;
+    }
+    document.getElementById("taxYear").value = "";
+    document.querySelectorAll('input[name="status"]').forEach(option => { option.checked = false; });
+    for (const option of selected) option.checked = true;
+    for (const group of ["site", "official", "status"]) {
+        updateAllFilterCheckbox(group);
+        updateDropdownText(group);
+    }
+    const added = requested.getAll("added");
+    if (added.length) {
+        const confirmation = document.getElementById("askCatalogConfirmation");
+        confirmation.textContent = `Added ${added.join(" and ")}.`;
+        confirmation.hidden = false;
+    }
+    await loadGames();
 });
 
 async function updateSelectedStatus(statusOverride = "") {

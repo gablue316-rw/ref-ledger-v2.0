@@ -1,7 +1,8 @@
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
+import {renderAskGameActions} from '../../internal/html/components/ask-game-actions.js';
 
-export function bindAskRefLedger(form, result){
+export function bindAskRefLedger(form, result, actions){
  const submit=form.querySelector('button');
  let generation=0;
  form.onsubmit=async event=>{
@@ -16,8 +17,16 @@ export function bindAskRefLedger(form, result){
    if(current!==generation)return;
    if(response.status===401)throw new Error('Please sign in again.');
    if(response.status!==200||!Array.isArray(response.data?.articles))throw new Error('Help is temporarily unavailable. Please try again.');
-   const {answer,articles}=response.data;
+   const {answer,articles,gameFilters,canCreate}=response.data;
    result.replaceChildren();
+   if(gameFilters?.length){
+    renderAskGameActions(result,gameFilters,{
+     ...actions,
+     canCreate:canCreate&&actions.canCreate(),
+     editQuestion:()=>form.elements.question.focus()
+    });
+    return;
+   }
    if(!articles.length)result.textContent='No matching help articles. Try different keywords.';
    if(answer){
     const summary=document.createElement('p');
