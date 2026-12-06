@@ -21,4 +21,17 @@
 </form>
 <div id="help-result" aria-live="polite"></div>
 </section>
+<dialog id="official-text-dialog" class="mobile-dialog" aria-labelledby="official-text-title">
+<form>
+<h2 id="official-text-title">Text officials</h2>
+<label>To<select name="recipient"></select></label>
+<p role="status"></p>
+<label>Message<textarea name="message" rows="5" maxlength="500" aria-describedby="official-text-count" required></textarea></label>
+<p id="official-text-count" data-text-count></p>
+<div class="page-actions">
+<button type="button" name="cancel" class="secondary">Cancel</button>
+<button type="submit" name="send">Send</button>
+</div>
+</form>
+</dialog>
 </main><script type="module" src="/src/app.js"></script></body></html>

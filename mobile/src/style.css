@@ -24,3 +24,8 @@ header .app-version{display:block;font-size:.8rem;letter-spacing:normal;color:#a
 #announcement-banner button{flex:none;margin:0;padding:4px 10px;font-size:.85rem}
 #announcement-dialog{max-width:92vw;border:2px solid #b38600;border-radius:8px;color:#1a1200}
 #announcement-body{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#official-text-dialog form { display: grid; grid-template-columns: 1fr; gap: 12px; }
+#official-text-dialog textarea { display: block; width: 100%; font: inherit; resize: vertical; }
+#official-text-dialog p { margin: 0; }
+#official-text-dialog p:empty { display: none; }

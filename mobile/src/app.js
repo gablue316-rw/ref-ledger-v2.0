@@ -17,6 +17,7 @@ import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
+import {createOfficialText} from './official-text.js';
 
 const $=id=>document.getElementById(id),
  currency=n=>new Intl.NumberFormat('en-US',{
@@ -42,12 +43,16 @@ const clearHelp=bindAskRefLedger($('help-form'),$('help-result'),{
   await load(created);
  }
 });
-async function refreshOfficialFilter(current){
+async function loadOfficialDirectory(){
  const response=await apiGet(new URL('/api/mobile/officials',config.apiBase).href);
- if(current!==generation)return;
- if(response.status!==200||(response.data!==null&&!Array.isArray(response.data)))throw new Error('Unable to load the Official filter. Tap Refresh to retry.');
- gameFilters.updateOfficials(response.data??[]);
+ if(response.status!==200||(response.data!==null&&!Array.isArray(response.data)))throw new Error('Unable to load officials.');
+ return response.data??[];
 }
+async function refreshOfficialFilter(current){
+ const officials=await loadOfficialDirectory();
+ if(current===generation)gameFilters.updateOfficials(officials);
+}
+const officialText=createOfficialText($('official-text-dialog'),loadOfficialDirectory);
 
 const catalogs=Object.fromEntries([['officials','official'],['associations','association'],['sites','site']].map(([page,type])=>[page,createCatalogManagement(type,$(`${page}-root`),async()=>{
  const current=generation;
@@ -141,6 +146,7 @@ async function loadPendingCounts(current){
 
 function clearDashboard() {
  announcements.stop();
+ officialText.close();
  ++generation;
  showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
@@ -190,6 +196,16 @@ function render(games){
    const el=document.createElement('p');
    el.textContent=`${official.title||''}: ${official.name||'Unassigned'}`;
    card.append(el);
+  }
+
+  const assigned=(g.Officials??[]).filter(official=>official.officialId);
+  if(assigned.length){
+   const textOfficials=document.createElement('button');
+   textOfficials.type='button';
+   textOfficials.className='secondary';
+   textOfficials.textContent='Text officials';
+   textOfficials.onclick=()=>officialText.open(g,assigned);
+   card.append(textOfficials);
   }
 
   gameActions.decorate(card,g);
