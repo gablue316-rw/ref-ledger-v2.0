@@ -4,7 +4,7 @@ const smsComposer = registerPlugin('SmsComposer');
 const phonePattern = /^\+[1-9]\d{7,14}$/;
 const textLimit = 500;
 
-function smsPhone(value) {
+export function smsPhone(value) {
  const raw = String(value ?? '').trim();
  if (!/^\+?[\d().\s-]+$/.test(raw)) return '';
  const digits = raw.replace(/\D/g, '');
@@ -83,6 +83,7 @@ async function openMessagingApp(recipients, message) {
 }
 
 export function createOfficialText(dialog, loadOfficials) {
+ const title = dialog.querySelector('h2');
  const form = dialog.querySelector('form');
  const {recipient, message, send, cancel} = form.elements;
  const count = dialog.querySelector('[data-text-count]');
@@ -126,11 +127,24 @@ export function createOfficialText(dialog, loadOfficials) {
    request++;
    if (dialog.open) dialog.close();
   },
+  openAssignor(person) {
+   if (dialog.open) return;
+   request++;
+   sending = false;
+   recipients = [person];
+   title.textContent = 'Text assignor';
+   recipient.replaceChildren(new Option(person.name, person.phone));
+   message.value = '';
+   status.textContent = '';
+   update();
+   dialog.showModal();
+  },
   async open(game, assignments) {
    if (dialog.open) return;
    const current = ++request;
    sending = false;
    recipients = [];
+   title.textContent = 'Text officials';
    recipient.replaceChildren(new Option('All available officials', ''));
    message.value = officialTextDraft(game);
    status.textContent = 'Loading officials’ phone numbers…';
