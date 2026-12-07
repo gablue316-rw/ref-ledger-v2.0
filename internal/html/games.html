@@ -732,6 +732,44 @@ body {
     grid-column: 1 / -1;
 }
 
+.find-dropdown summary {
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.find-options {
+    margin-top: 4px;
+    max-height: 12rem;
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    background: white;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+
+.find-options label {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 5px;
+    margin: 0;
+    font-weight: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.find-options label:hover {
+    background: #eff6ff;
+}
+
+.find-options input {
+    width: auto;
+    flex: none;
+}
+
 #gameEditor {
     width: min(1160px, calc(100% - 32px));
 }
@@ -1290,10 +1328,13 @@ body {
                     </p>
                     <form id="findForm">
                         <div class="field">
-                            <label for="find_association">
-                                Association
-                            </label>
-                            <input id="find_association" type="text"/>
+                            <label id="find_association_label">Associations</label>
+                            <details class="find-dropdown" data-filter="association">
+                                <summary aria-labelledby="find_association_label find_association_selection">
+                                    <span id="find_association_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_association_label"></div>
+                            </details>
                         </div>
                         <div class="field">
                             <label for="find_gameId">
@@ -1320,40 +1361,58 @@ body {
                             <input id="find_taxYear" type="text"/>
                         </div>
                         <div class="field">
-                            <label for="find_sport">
-                                Sport
-                            </label>
-                            <input id="find_sport" type="text"/>
+                            <label id="find_sport_label">Sport</label>
+                            <details class="find-dropdown" data-filter="sport">
+                                <summary aria-labelledby="find_sport_label find_sport_selection">
+                                    <span id="find_sport_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_sport_label"></div>
+                            </details>
                         </div>
                         <div class="field">
-                            <label for="find_level">
-                                Level
-                            </label>
-                            <input id="find_level" type="text"/>
+                            <label id="find_level_label">Level</label>
+                            <details class="find-dropdown" data-filter="level">
+                                <summary aria-labelledby="find_level_label find_level_selection">
+                                    <span id="find_level_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_level_label"></div>
+                            </details>
                         </div>
                         <div class="field">
-                            <label for="find_site">
-                                Site
-                            </label>
-                            <input id="find_site" type="text"/>
+                            <label id="find_site_label">Site</label>
+                            <details class="find-dropdown" data-filter="site">
+                                <summary aria-labelledby="find_site_label find_site_selection">
+                                    <span id="find_site_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_site_label"></div>
+                            </details>
                         </div>
                         <div class="field">
-                            <label for="find_status">
-                                Status
-                            </label>
-                            <input id="find_status" type="text"/>
+                            <label id="find_status_label">Status</label>
+                            <details class="find-dropdown" data-filter="status">
+                                <summary aria-labelledby="find_status_label find_status_selection">
+                                    <span id="find_status_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_status_label"></div>
+                            </details>
                         </div>
                         <div class="field">
-                            <label for="find_assignor">
-                                Assignor
-                            </label>
-                            <input id="find_assignor" type="text"/>
+                            <label id="find_assignor_label">Assignor</label>
+                            <details class="find-dropdown" data-filter="assignor">
+                                <summary aria-labelledby="find_assignor_label find_assignor_selection">
+                                    <span id="find_assignor_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_assignor_label"></div>
+                            </details>
                         </div>
                         <div class="field">
-                            <label for="find_official">
-                                Game
-                            </label>
-                            <input id="find_official" type="text"/>
+                            <label id="find_official_label">Officials</label>
+                            <details class="find-dropdown" data-filter="official">
+                                <summary aria-labelledby="find_official_label find_official_selection">
+                                    <span id="find_official_selection">Any</span>
+                                </summary>
+                                <div class="find-options" role="group" aria-labelledby="find_official_label"></div>
+                            </details>
                         </div>
                         <div class="field">
                             <label for="find_home">
@@ -2498,17 +2557,117 @@ async function gameResponse(response, action) {
     return result;
 }
 
+const directoryFilterCatalogs = {
+    association: ['/api/loadAssociations', record => record.id],
+    sport: ['/api/loadSports', record => record.name],
+    level: ['/api/loadLevels', record => record.name],
+    site: ['/api/loadSites', record => record.name],
+    status: ['/api/loadStatusTypes', record => {
+        const status = getStatusTypeName(record);
+        return status === 'Delete' ? 'Deleted' : status;
+    }],
+    assignor: ['/api/loadAssignors', record => record.name],
+    official: ['/api/loadOfficials', record => record.name]
+};
+const directoryDropdowns = [...$('findForm').querySelectorAll('.find-dropdown')];
+
+function addDirectoryOption(panel, text, name = '') {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    if (name) {
+        checkbox.name = name;
+        checkbox.value = text;
+    }
+    label.append(checkbox, text);
+    panel.append(label);
+    return checkbox;
+}
+
+for (const dropdown of directoryDropdowns) {
+    const key = dropdown.dataset.filter;
+    const summary = dropdown.querySelector('summary');
+    const panel = dropdown.querySelector('.find-options');
+    const selection = $('find_' + key + '_selection');
+    const [endpoint, getName] = directoryFilterCatalogs[key];
+    let loading = false;
+    let all;
+    let choices = [];
+
+    const updateSummary = () => {
+        const selected = choices.filter(choice => choice.checked).length;
+        all.checked = selected === choices.length;
+        all.indeterminate = selected > 0 && !all.checked;
+        selection.textContent = all.checked ? 'All' : selected ? selected + ' selected' : 'Any';
+    };
+
+    panel.addEventListener('change', event => {
+        if (event.target === all) {
+            choices.forEach(choice => { choice.checked = all.checked; });
+        }
+        updateSummary();
+    });
+    dropdown.addEventListener('toggle', async () => {
+        if (!dropdown.open) return;
+        directoryDropdowns.forEach(other => {
+            if (other !== dropdown) other.open = false;
+        });
+        if (all || loading) return;
+        loading = true;
+        panel.textContent = 'Loading…';
+        try {
+            const records = (await gameResponse(await fetch(endpoint), 'Loading filter choices')) ?? [];
+            if (!Array.isArray(records)) throw new Error('Invalid filter choices');
+            const names = [...new Set(records.map(getName).filter(name => typeof name === 'string' && name.trim()))]
+                .sort((a, b) => a.localeCompare(b));
+            if (!names.length) {
+                panel.textContent = 'No choices available.';
+                return;
+            }
+            panel.replaceChildren();
+            all = addDirectoryOption(panel, 'Select all');
+            choices = names.map(name => addDirectoryOption(panel, name, key));
+        } catch {
+            panel.textContent = 'Unable to load choices. Reopen to retry.';
+        } finally {
+            loading = false;
+        }
+    });
+    dropdown.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && dropdown.open) {
+            event.preventDefault();
+            dropdown.open = false;
+            summary.focus();
+        }
+    });
+    $('findForm').addEventListener('reset', () => {
+        dropdown.open = false;
+        if (all) queueMicrotask(updateSummary);
+    });
+}
+
+document.addEventListener('click', event => {
+    directoryDropdowns.forEach(dropdown => {
+        if (!dropdown.contains(event.target)) dropdown.open = false;
+    });
+});
+
 function directoryParameters() {
     const params = new URLSearchParams({
         t: Date.now()
     });
-    const keys = ['association', 'gameId', 'begindate', 'enddate', 'taxYear', 'sport', 'level', 'site',
-        'status', 'assignor', 'official', 'home', 'visitor'
-    ];
-    keys.forEach(key => {
+    for (const key of ['gameId', 'begindate', 'enddate', 'taxYear', 'home', 'visitor']) {
         const value = $('find_' + key).value.trim();
         if (value) params.set(key, value);
-    });
+    }
+    for (const dropdown of directoryDropdowns) {
+        const key = dropdown.dataset.filter;
+        const choices = [...dropdown.querySelectorAll('input[name="' + key + '"]')];
+        const selected = choices.filter(choice => choice.checked);
+        if (selected.length < choices.length) {
+            selected.forEach(choice => params.append(key, choice.value));
+        }
+    }
     return params;
 }
 async function loadGameDirectory() {
