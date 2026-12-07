@@ -647,6 +647,9 @@ body {
 
 #officialTextDialog::backdrop { background: rgb(0 0 0 / 55%); }
 #officialTextDialog h2 { margin-top: 0; }
+.official-text-recipients { padding: .5rem .75rem; margin-bottom: .75rem; }
+.official-text-recipients label { display: flex; align-items: center; gap: .5rem; }
+#officialTextRecipients { max-height: 10rem; overflow: auto; }
 #officialTextDialog textarea {
     display: block;
     width: 100%;
@@ -1551,7 +1554,7 @@ async function loadOfficialDetails(officialId, game) {
             phoneLink.href = `sms:${smsNumber}`;
             phoneLink.onclick = event => {
                 event.preventDefault();
-                openOfficialTextComposer([smsNumber], defaultOfficialText(game));
+                openOfficialTextComposer([{phone: smsNumber, name: official.Name || phoneNumber}], defaultOfficialText(game));
             };
 
             phoneLink.setAttribute(
@@ -2995,7 +2998,7 @@ function defaultOfficialText(game, now = new Date()) {
     return draft.length <= 500 ? draft : '';
 }
 
-function openOfficialTextComposer(phones, defaultMessage) {
+function openOfficialTextComposer(officials, defaultMessage) {
     const dialog = document.getElementById("officialTextDialog");
     if (dialog.open) return;
 
@@ -3003,10 +3006,33 @@ function openOfficialTextComposer(phones, defaultMessage) {
     const message = form.elements.message;
     const send = form.elements.send;
     const count = document.getElementById("officialTextCount");
+    const selectAll = form.elements.allOfficials;
+    const list = document.getElementById("officialTextRecipients");
+    const checkboxes = officials.map(official => {
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = official.phone;
+        checkbox.checked = Boolean(official.phone);
+        checkbox.disabled = !official.phone;
+        const label = document.createElement("label");
+        label.append(checkbox, official.phone ? official.name : `${official.name} (no valid phone number)`);
+        return {checkbox, label};
+    });
+    list.replaceChildren(...checkboxes.map(({label}) => label));
+    const available = checkboxes.map(({checkbox}) => checkbox).filter(checkbox => !checkbox.disabled);
+    const selected = () => available.filter(checkbox => checkbox.checked);
     const updateMessage = () => {
+        const selectedCount = selected().length;
+        selectAll.checked = available.length > 0 && selectedCount === available.length;
+        selectAll.indeterminate = selectedCount > 0 && selectedCount < available.length;
         count.textContent = `${message.value.length}/${message.maxLength}`;
-        send.disabled = !message.value.trim() || message.value.length > message.maxLength;
+        send.disabled = !selectedCount || !message.value.trim() || message.value.length > message.maxLength;
     };
+    selectAll.onchange = () => {
+        for (const checkbox of available) checkbox.checked = selectAll.checked;
+        updateMessage();
+    };
+    list.onchange = updateMessage;
 
     message.value = defaultMessage.length <= message.maxLength ? defaultMessage : "";
     message.oninput = updateMessage;
@@ -3015,7 +3041,7 @@ function openOfficialTextComposer(phones, defaultMessage) {
         event.preventDefault();
         if (send.disabled) return;
         const body = encodeURIComponent(message.value);
-        const recipients = phones.join(",");
+        const recipients = [...new Set(selected().map(checkbox => checkbox.value))].join(",");
         // Apple Messages uses a separate address parameter for group drafts.
         const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
             (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -3053,18 +3079,22 @@ async function openOfficialsGroupText(button) {
             const response = await fetch(`/api/officials/${encodeURIComponent(id)}`);
             if (!response.ok) throw new Error(`Unable to load ${person.name || id}.`);
             const contact = await response.json();
-            return normalizeTextPhone(contact.Phone ?? contact.phone);
+            return {
+                phone: normalizeTextPhone(contact.Phone ?? contact.phone),
+                name: contact.Name || person.name || `Official ${id}`
+            };
         }));
         // Do not silently omit officials when their contact lookup fails.
         if (results.some(result => result.status === "rejected")) {
             throw new Error("Unable to load all officials' contact information. Please try again.");
         }
-        const phones = [...new Set(results.map(result => result.value).filter(Boolean))];
-        if (!phones.length) {
+        const officials = results.map(result => result.value);
+        if (!officials.some(official => official.phone)) {
             showMessage("No officials assigned to this game have a valid phone number.", "info");
             return;
         }
-        openOfficialTextComposer(phones, defaultOfficialText(JSON.parse(button.closest(".officials-with-text").dataset.textGame)));
+        const game = JSON.parse(button.closest(".officials-with-text").dataset.textGame);
+        openOfficialTextComposer(officials, defaultOfficialText(game));
     } catch (error) {
         showMessage(error.message || "Unable to open the group text message.", "error");
     } finally {
@@ -3825,6 +3855,11 @@ function clearFilters() {
 <dialog id="officialTextDialog" aria-labelledby="officialTextTitle">
     <form>
         <h2 id="officialTextTitle">Text officials</h2>
+        <fieldset class="official-text-recipients">
+            <legend>To</legend>
+            <label><input type="checkbox" name="allOfficials"> All available officials</label>
+            <div id="officialTextRecipients"></div>
+        </fieldset>
         <label for="officialTextMessage">Message</label>
         <textarea id="officialTextMessage" name="message" rows="5" maxlength="500"
             aria-describedby="officialTextCount" autofocus required></textarea>
