@@ -316,6 +316,16 @@ input:focus-visible {
     }
 }
 
+.assignor-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.assignor-list li + li {
+    margin-top: .35rem;
+}
+
 /* Payments-style CSV import panel. */
 .import-card {
     padding: 0;
@@ -508,7 +518,7 @@ input:focus-visible {
                         <button class="btn slate full-width" id="forgetFileBtn">Forget Last File</button>
                     </div>
                     <p class="file-summary" id="fileName">No file selected.</p>
-                    <p class="csv-help">CSV columns: associationId,associationName,contactName,contactNumber,contactEmail,assignors(comma-separated). Quote multiple assignors,
+                    <p class="csv-help">CSV columns: associationId,associationName,contactName,contactNumber,contactEmail,assignors(comma-separated),assignorContacts (optional JSON array). Quote multiple assignors,
                         for example "Ann, Bob". Files must be no larger than 5 MB.</p>
                     <div class="buttons">
                         <button class="btn blue" id="previewBtn" disabled>Preview Associations</button>
@@ -745,13 +755,14 @@ const associationCSVHeaders = [
     'contactName',
     'contactNumber',
     'contactEmail',
-    'assignors(comma-separated)'
+    'assignors(comma-separated)',
+    'assignorContacts'
 ];
 
 function associationCSVField(header) {
     const name = header.trim().toLowerCase();
     const index = associationCSVHeaders.findIndex(value => value.toLowerCase() === name);
-    return index >= 0 ? fields[index] : name;
+    return index === fields.length ? "assignorContacts" : index >= 0 ? fields[index] : name;
 }
 
 function associationCSVColumnMap(headers) {
@@ -764,7 +775,7 @@ function associationCSVColumnMap(headers) {
 }
 
 const labels = ['Association ID', 'Association Name', 'Contact Name', 'Contact Number',
-    'Contact Email', 'Assignors (comma-separated)'
+    'Contact Email'
 ];
 let associations = [],
     visible = [],
@@ -775,7 +786,7 @@ let associations = [],
     fileRevision = 0;
 
 function fieldControls(container, prefix) {
-    fields.forEach((key, i) => {
+    fields.slice(0, -1).forEach((key, i) => {
         const div = document.createElement('div');
         div.className = 'field';
         const label = document.createElement('label');
@@ -789,9 +800,57 @@ function fieldControls(container, prefix) {
         div.append(label, input);
         $(container).append(div);
     });
+    const group = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = 'Assignors';
+    const list = document.createElement('div');
+    list.id = prefix + 'assignorContacts';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn';
+    add.textContent = 'Add assignor';
+    add.onclick = () => appendAssignor(list).focus();
+    group.append(legend);
+    if (prefix === 'edit_') {
+        const help = document.createElement('p');
+        help.textContent = 'Clear a phone field to remove just the number. Removing or renaming an assignor leaves existing game assignments as saved.';
+        group.append(help);
+    }
+    group.append(list, add);
+    $(container).append(group);
 }
+
+function appendAssignor(list, entry = {}) {
+    const row = document.createElement('div');
+    const nameLabel = document.createElement('label');
+    nameLabel.textContent = 'Assignor name';
+    const name = document.createElement('input');
+    name.required = true;
+    name.maxLength = 100;
+    name.value = entry.name ?? '';
+    nameLabel.append(name);
+    const phoneLabel = document.createElement('label');
+    phoneLabel.textContent = 'Phone (optional)';
+    const phone = document.createElement('input');
+    phone.type = 'tel';
+    phone.maxLength = 50;
+    phone.value = entry.phone ?? '';
+    phoneLabel.append(phone);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove assignor';
+    remove.onclick = () => {
+        row.remove();
+        list.nextElementSibling.focus();
+    };
+    row.append(nameLabel, phoneLabel, remove);
+    list.append(row);
+    return name;
+}
+
 fieldControls('entryFields', 'entry_');
 fieldControls('editFields', 'edit_');
+$('associationForm').addEventListener('reset', () => $('entry_assignorContacts').replaceChildren());
 
 function message(text, error = false) {
     $('message').textContent = text;
@@ -799,12 +858,17 @@ function message(text, error = false) {
 }
 
 function normalize(a) {
-    return Object.assign({version: a.version || a.Version || ""}, Object.fromEntries(fields.map(k => [k, String(a[k] ?? a[k[0].toUpperCase() + k.slice(
+    return Object.assign({version: a.version || a.Version || "", assignorContacts: a.assignorContacts ?? []}, Object.fromEntries(fields.map(k => [k, String(a[k] ?? a[k[0].toUpperCase() + k.slice(
         1)] ?? '')])));
 }
 
 function values(prefix) {
-    return Object.fromEntries(fields.map(k => [k, $(prefix + k).value.trim()]));
+    const record = Object.fromEntries(fields.slice(0, -1).map(k => [k, $(prefix + k).value.trim()]));
+    record.assignorContacts = [...$(prefix + 'assignorContacts').children].map(row => {
+        const [name, phone] = row.querySelectorAll('input');
+        return {name: name.value.trim(), phone: phone.value.trim()};
+    });
+    return record;
 }
 async function request(url, options) {
     const r = await fetch(url, options);
@@ -918,7 +982,22 @@ function render() {
             b.onclick = () => action === 'delete' ? confirmDelete([a]) : openEditor(a);
             cell(row, '').append(b);
         }
-        fields.forEach(k => cell(row, a[k]));
+        fields.slice(0, -1).forEach(key => cell(row, a[key]));
+        const assignorCell = cell(row, '');
+        if (a.assignorContacts.length) {
+            const list = document.createElement('ul');
+            list.className = 'assignor-list';
+            for (const assignor of a.assignorContacts) {
+                const item = document.createElement('li');
+                item.textContent = assignor.phone
+                    ? `${assignor.name} · ${assignor.phone}`
+                    : `${assignor.name} · No phone`;
+                list.append(item);
+            }
+            assignorCell.append(list);
+        } else {
+            assignorCell.textContent = 'No assignors';
+        }
         $('registryBody').append(row);
     }
     if (!visible.length) {
@@ -1001,7 +1080,9 @@ function openEditor(a) {
  editingVersion = a.version;
     if (busy) return;
     editingId = a.id;
-    fields.forEach(k => $('edit_' + k).value = a[k]);
+    fields.slice(0, -1).forEach(k => $('edit_' + k).value = a[k]);
+    $('edit_assignorContacts').replaceChildren();
+    a.assignorContacts.forEach(entry => appendAssignor($('edit_assignorContacts'), entry));
     $('editError').textContent = '';
     $('editModal').showModal();
     $('edit_name').focus();
@@ -1106,7 +1187,7 @@ $('exportBtn').onclick = async () => {
         const all = await getAssociations();
         const prefix = ($('exportPrefix').value.trim() || 'associations').replace(
             /[^a-zA-Z0-9_-]/g, '_');
-        download(prefix + '_' + new Date().toISOString().slice(0, 10) + '.csv', [associationCSVHeaders.join(','), ...all.map(a => fields.map(k => csvValue(a[k])).join(','))
+        download(prefix + '_' + new Date().toISOString().slice(0, 10) + '.csv', [associationCSVHeaders.join(','), ...all.map(a => [...fields.map(k => a[k]), JSON.stringify(a.assignorContacts)].map(csvValue).join(','))
         ].join('\r\n'));
         $('exportStatus').textContent = all.length + ' associations exported.';
     } catch (e) {
@@ -1353,6 +1434,20 @@ $('previewBtn').onclick = async () => {
             else if (!association.id) error = 'Association ID is required.';
             else if (association.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(association
                     .email)) error = 'Invalid email.';
+            const contacts = columns[header.indexOf('assignorContacts')]?.trim();
+            if (!error && contacts) {
+                try {
+                    const entries = JSON.parse(contacts);
+                    if (!Array.isArray(entries) || entries.some(entry => !entry || typeof entry.name !== 'string' ||
+                        !entry.name.trim() || (entry.phone != null && typeof entry.phone !== 'string'))) {
+                        throw new Error();
+                    }
+                    association.assignorContacts = entries;
+                    association.assignors = entries.map(entry => entry.name.trim()).join(', ');
+                } catch {
+                    error = 'Assignor contacts must be a JSON array of names and optional phone numbers.';
+                }
+            }
             const duplicate = !!association.id && seen.has(association.id);
             if (!error) seen.add(association.id);
             return {
