@@ -4,7 +4,7 @@ import {responseError} from './game-data.js';
 
 const definitions={
  official:{title:'Official',fields:[['firstName','First name',true],['lastName','Last name',true],['phone','Phone'],['email','Email'],['address','Address']],identity:['firstName','lastName']},
- association:{title:'Association',fields:[['id','Association ID',true],['name','Association name'],['contact','Contact name'],['phone','Phone'],['email','Email'],['assignors','Assignors (comma-separated)']],identity:['id']},
+ association:{title:'Association',fields:[['id','Association ID',true],['name','Association name'],['contact','Contact name'],['phone','Phone'],['email','Email']],identity:['id']},
  site:{title:'Site',fields:[['name','Site name',true],['contact','Contact name'],['phone','Phone'],['email','Email'],['street','Street'],['city','City'],['state','State'],['zip','ZIP']],identity:['name']}
 };
 const element=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -121,6 +121,31 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    if(type==='site'&&key==='zip')input.maxLength=20;
    label.append(input);form.append(label);
   }
+  let assignorList;
+  if(type==='association'){
+   const group=element('fieldset');
+   group.append(element('legend','Assignors'));
+   assignorList=element('div');
+   function addAssignor(entry={}){
+    const row=element('div');
+    const nameLabel=element('label','Assignor name');
+    const nameInput=element('input');
+    nameInput.required=true;nameInput.maxLength=100;nameInput.value=entry.name??'';
+    nameLabel.append(nameInput);
+    const phoneLabel=element('label','Phone (optional)');
+    const phone=element('input');
+    phone.type='tel';phone.maxLength=50;phone.value=entry.phone??'';
+    phoneLabel.append(phone);
+    const remove=element('button','Remove assignor');remove.type='button';
+    remove.onclick=()=>{row.remove();add.focus();};
+    row.append(nameLabel,phoneLabel,remove);assignorList.append(row);
+    return nameInput;
+   }
+   const add=element('button','Add assignor');add.type='button';
+   add.onclick=()=>addAssignor().focus();
+   (record?.assignorContacts??[]).forEach(entry=>addAssignor(entry));
+   group.append(assignorList,add);form.append(group);
+  }
   const error=element('p');error.className='catalog-error';error.setAttribute('role','alert');
   const buttons=element('div');buttons.className='catalog-actions';
   const cancel=element('button','Cancel');cancel.type='button';cancel.className='secondary';
@@ -132,6 +157,12 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    event.preventDefault();if(saving||!form.reportValidity())return;
    const values=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
    for(const [key,label,required] of definition.fields)if(required&&!values[key]){error.textContent=`${label} is required.`;return;}
+   if(assignorList){
+    values.assignorContacts=[...assignorList.children].map(row=>{
+     const [name,phone]=row.querySelectorAll('input');
+     return {name:name.value.trim(),phone:phone.value.trim()};
+    });
+   }
    saving=true;busy=true;controls();render();for(const control of form.elements)control.disabled=true;error.textContent='Saving…';
    try{
     await send(url(record?'records':'create',record),record?'PUT':'POST',record?{...values,version:record.version}:values);
