@@ -133,6 +133,7 @@ func TestMobileCatalogUpdatePreservesIdentityAndCreateDuplicate(t *testing.T) {
 		if w.Code != 204 {
 			mt.Fatalf("edit: %d %s", w.Code, w.Body)
 		}
+
 		events := mt.GetAllStartedEvents()
 		updates, _ := events[1].Command.Lookup("updates").Array().Values()
 		update := updates[0].Document().Lookup("u").Document().Lookup("$set").Document()
@@ -155,6 +156,109 @@ func TestMobileCatalogUpdatePreservesIdentityAndCreateDuplicate(t *testing.T) {
 		events := mt.GetAllStartedEvents()
 		if len(events) != 1 || events[0].Command.Lookup("filter").Document().Lookup("tenantId").StringValue() != "account-a" {
 			mt.Fatalf("duplicate query scope: %v", events)
+		}
+	})
+}
+
+func TestMobileSiteUpdateSetsStructuredFieldsWithoutErasingLegacyAddress(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("structured address update", func(mt *mtest.T) {
+		oldClient, oldDatabase := database.Client, database.Database
+		database.Client, database.Database = mt.Client, mt.DB.Name()
+		defer func() { database.Client, database.Database = oldClient, oldDatabase }()
+
+		document := bson.D{
+			{Key: "_id", Value: "site-id"},
+			{Key: "tenantId", Value: "account-a"},
+			{Key: "name", Value: "LegacySite"},
+			{Key: "address", Value: "1 Main St, Suite 2, Atlanta, GA"},
+		}
+		raw, err := bson.Marshal(document)
+		if err != nil {
+			mt.Fatal(err)
+		}
+		namespace := mt.DB.Name() + ".sites"
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, document),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}, bson.E{Key: "nModified", Value: int32(1)}),
+		)
+		body := map[string]string{
+			"version": database.RecordVersion(raw), "name": "LegacySite",
+			"street": "10 Main St", "city": "Atlanta", "state": "GA", "zip": "00501",
+		}
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			mt.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		MobileCatalogRecords(w, catalogRequest("PUT", "site", "LegacySite", string(encoded)))
+		if w.Code != http.StatusNoContent {
+			mt.Fatalf("update: %d %s", w.Code, w.Body)
+		}
+		events := mt.GetAllStartedEvents()
+		if len(events) != 2 || events[1].CommandName != "update" {
+			mt.Fatalf("unexpected update events: %v", events)
+		}
+		updates, err := events[1].Command.Lookup("updates").Array().Values()
+		if err != nil || len(updates) != 1 {
+			mt.Fatalf("update payload missing: %v %v", updates, err)
+		}
+		set := updates[0].Document().Lookup("u").Document().Lookup("$set").Document()
+		if set.Lookup("address").Type != 0 || set.Lookup("street").StringValue() != "10 Main St" ||
+			set.Lookup("city").StringValue() != "Atlanta" || set.Lookup("state").StringValue() != "GA" ||
+			set.Lookup("zip").StringValue() != "00501" {
+			mt.Fatalf("unexpected site update fields: %s", set)
+		}
+	})
+}
+
+func TestMobileSiteUpdatePreservesAddressFieldsOmittedByOlderClient(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("older client update", func(mt *mtest.T) {
+		oldClient, oldDatabase := database.Client, database.Database
+		database.Client, database.Database = mt.Client, mt.DB.Name()
+		defer func() { database.Client, database.Database = oldClient, oldDatabase }()
+
+		document := bson.D{
+			{Key: "_id", Value: "site-id"},
+			{Key: "tenantId", Value: "account-a"},
+			{Key: "name", Value: "LegacySite"},
+			{Key: "address", Value: "1 Main St, Suite 2, Atlanta, GA"},
+			{Key: "street", Value: "10 Main St"},
+			{Key: "city", Value: "Atlanta"},
+			{Key: "state", Value: "GA"},
+			{Key: "zip", Value: "00501"},
+		}
+		raw, err := bson.Marshal(document)
+		if err != nil {
+			mt.Fatal(err)
+		}
+		namespace := mt.DB.Name() + ".sites"
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, document),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: int32(1)}, bson.E{Key: "nModified", Value: int32(1)}),
+		)
+		body, err := json.Marshal(map[string]string{
+			"version": database.RecordVersion(raw), "name": "LegacySite", "contact": "New Contact",
+		})
+		if err != nil {
+			mt.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		MobileCatalogRecords(w, catalogRequest("PUT", "site", "LegacySite", string(body)))
+		if w.Code != http.StatusNoContent {
+			mt.Fatalf("update: %d %s", w.Code, w.Body)
+		}
+		events := mt.GetAllStartedEvents()
+		updates, err := events[1].Command.Lookup("updates").Array().Values()
+		if err != nil || len(updates) != 1 {
+			mt.Fatalf("update payload missing: %v %v", updates, err)
+		}
+		set := updates[0].Document().Lookup("u").Document().Lookup("$set").Document()
+		for _, field := range []string{"address", "street", "city", "state", "zip"} {
+			if set.Lookup(field).Type != 0 {
+				mt.Fatalf("older-client update overwrote %s: %s", field, set)
+			}
 		}
 	})
 }

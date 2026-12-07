@@ -799,6 +799,7 @@
 <div class="form-group"><label for="exportPrefix">File name prefix</label><input class="form-control" id="exportPrefix" value="ref-ledger" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" aria-describedby="exportPrefixHint"><p id="exportPrefixHint" style="margin-top:8px;color:#667085">Use letters, numbers, hyphens or underscores. Your browser chooses the download directory.</p></div>
 <p id="exportFilePreview" style="margin-bottom:16px;color:#475467"></p>
 <p style="margin-bottom:16px;line-height:1.5">One selection downloads a CSV. Multiple selections download a ZIP containing one CSV per collection. All includes only these seven collections. Levels, Expenses, and Payments use proposed formats for future imports. Existing import validation and limits still apply.</p>
+<p style="margin-bottom:16px;line-height:1.5">Site CSVs use sitename,street,city,state,zip,contactname,contactnumber,contactemail. A legacy free-form address is exported in Street when no structured Street exists; reimporting preserves the complete text without guessing how to split it.</p>
 <button type="button" class="btn btn-primary" id="exportRecordsButton" disabled>Export Selected</button>
 <p id="exportStatus" role="status" aria-live="polite" style="margin-top:16px"></p>
 </div></section>
@@ -1722,7 +1723,7 @@ document.addEventListener('keydown', event => {
         expenses: [["Date", "date"], ["Tax Year", "taxYear"], ["Type", "type"], ["Amount / Mileage", "amount"], ["Association", "association"], ["Description", "description"]],
         associations: [["Association ID", "associationId"], ["Association Name", "associationName"], ["Contact Name", "contactName"], ["Contact Number", "contactNumber"], ["Contact Email", "contactEmail"], ["Assignors", "assignors"]],
         officials: [["First Name", "firstName"], ["Last Name", "lastName"], ["Phone", "phone"], ["Email", "email"], ["Address", "address"]],
-        sites: [["Site Name", "siteName"], ["Address", "address"], ["Contact Name", "contactName"], ["Contact Number", "contactNumber"], ["Contact Email", "contactEmail"]],
+        sites: [["Site Name", "siteName"], ["Street / legacy address", "street"], ["City", "city"], ["State", "state"], ["ZIP", "zip"], ["Contact Name", "contactName"], ["Contact Number", "contactNumber"], ["Contact Email", "contactEmail"]],
         games: [["Game Id", "gameId"], ["Date", "date"], ["Tax Year", "taxYear"], ["Time", "time"], ["Sport", "sport"], ["Site", "site"], ["Field", "field"], ["Num of Games", "numOfGames"], ["Level", "level"], ["Home", "home"], ["Visitor", "visitor"], ["Game Fee", "gameFee"], ["Travel Pay", "travelPay"], ["Assignor Fee", "assignorFee"], ["Association", "association"], ["Status", "status"]]
     };
     function rawImportValue(data, key) {
@@ -1766,7 +1767,8 @@ document.addEventListener('keydown', event => {
         td.textContent = String(value ?? ""); td.className = className; tr.appendChild(td);
     }
     function previewValue(data, key) {
-        const value = data[key] ?? data[key.charAt(0).toUpperCase() + key.slice(1)] ?? "";
+        let value = data[key] ?? data[key.charAt(0).toUpperCase() + key.slice(1)] ?? "";
+        if (collection.value === "sites" && key === "street" && !value) value = data.address ?? data.Address ?? "";
         if (Array.isArray(value)) return value.map(item => {
             if (typeof item !== "object" || item === null) return String(item);
             return Object.entries(item).map(([name, field]) => `${name}: ${field ?? ""}`).join(", ");

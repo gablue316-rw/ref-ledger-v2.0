@@ -442,6 +442,20 @@ func GetSitesDirectoryHandler(
 	}
 }
 
+func siteMapQuery(street, city, state, zip, legacyAddress string) string {
+	street = strings.TrimSpace(street)
+	if street == "" {
+		return strings.TrimSpace(legacyAddress)
+	}
+	parts := []string{street}
+	for _, part := range []string{city, state, zip} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 func GetAssociationsDirectoryHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	LogVisitor(r)
@@ -1008,11 +1022,14 @@ func DownloadSitesTemplateHandler(w http.ResponseWriter, r *http.Request) {
 	defer csvWriter.Flush()
 
 	headers := []string{
-		"siteName",
-		"address",
-		"contactName",
-		"contactNumber",
-		"contactEmail",
+		"sitename",
+		"street",
+		"city",
+		"state",
+		"zip",
+		"contactname",
+		"contactnumber",
+		"contactemail",
 	}
 
 	if err := csvWriter.Write(headers); err != nil {
@@ -1035,7 +1052,10 @@ func DownloadSitesTemplateHandler(w http.ResponseWriter, r *http.Request) {
 	*/
 	exampleRow := []string{
 		"Al Bishop Softball Complex",
-		"123 Example St, Atlanta, GA 30301",
+		"123 Example St, Suite 200",
+		"Atlanta",
+		"GA",
+		"00501-6789",
 		"John Smith",
 		"404-555-1212",
 		"john.smith@example.com",
@@ -1211,6 +1231,10 @@ type SiteImportData struct {
 	SiteId        string `json:"siteId" bson:"siteId"`
 	SiteName      string `json:"siteName" bson:"siteName"`
 	Address       string `json:"address" bson:"address"`
+	Street        string `json:"street" bson:"street"`
+	City          string `json:"city" bson:"city"`
+	State         string `json:"state" bson:"state"`
+	Zip           string `json:"zip" bson:"zip"`
 	ContactName   string `json:"contactName" bson:"contactName"`
 	ContactNumber string `json:"contactNumber" bson:"contactNumber"`
 	ContactEmail  string `json:"contactEmail" bson:"contactEmail"`
@@ -1379,6 +1403,15 @@ func validateSitesCSVHeader(header []string) error {
 		"contactname",
 		"contactnumber",
 		"contactemail",
+	}, {
+		"sitename",
+		"street",
+		"city",
+		"state",
+		"zip",
+		"contactname",
+		"contactnumber",
+		"contactemail",
 	}}
 
 	var expectedHeader []string
@@ -1389,7 +1422,7 @@ func validateSitesCSVHeader(header []string) error {
 		}
 	}
 	if expectedHeader == nil {
-		return fmt.Errorf("invalid CSV header: expected 4 or 5 columns but found %d", len(header))
+		return fmt.Errorf("invalid CSV header: expected 4, 5, or 8 columns but found %d", len(header))
 	}
 
 	for i := range header {
@@ -2125,7 +2158,7 @@ func buildOfficialPreviewRow(rowNumber int, record []string) OfficialPreviewRow 
 
 }
 
-func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
+func buildSitePreviewRow(rowNumber int, record []string, expectedColumns ...int) SitePreviewRow {
 
 	row := SitePreviewRow{
 		RowNumber: rowNumber,
@@ -2133,10 +2166,16 @@ func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
 		Errors:    make([]string, 0),
 	}
 
-	if len(record) != 4 && len(record) != 5 {
+	if len(expectedColumns) > 0 && len(record) != expectedColumns[0] {
+		row.Errors = append(row.Errors, fmt.Sprintf("Expected %d columns but found %d", expectedColumns[0], len(record)))
+		row.Data.SiteName = csvColumn(record, 0)
+		return row
+	}
+
+	if len(record) != 4 && len(record) != 5 && len(record) != 8 {
 		row.Errors = append(
 			row.Errors,
-			fmt.Sprintf("Expected 4 or 5 columns but found %d", len(record)),
+			fmt.Sprintf("Expected 4, 5, or 8 columns but found %d", len(record)),
 		)
 
 		/* Still copy any available values so the user can see what was read from the CSV. */
@@ -2162,13 +2201,24 @@ func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
 			ContactNumber: strings.TrimSpace(record[2]),
 			ContactEmail:  strings.TrimSpace(record[3]),
 		}
-	} else {
+	} else if len(record) == 5 {
 		row.Data = SiteImportData{
 			SiteName:      strings.TrimSpace(record[0]),
 			Address:       strings.TrimSpace(record[1]),
 			ContactName:   strings.TrimSpace(record[2]),
 			ContactNumber: strings.TrimSpace(record[3]),
 			ContactEmail:  strings.TrimSpace(record[4]),
+		}
+	} else {
+		row.Data = SiteImportData{
+			SiteName:      strings.TrimSpace(record[0]),
+			Street:        strings.TrimSpace(record[1]),
+			City:          strings.TrimSpace(record[2]),
+			State:         strings.TrimSpace(record[3]),
+			Zip:           strings.TrimSpace(record[4]),
+			ContactName:   strings.TrimSpace(record[5]),
+			ContactNumber: strings.TrimSpace(record[6]),
+			ContactEmail:  strings.TrimSpace(record[7]),
 		}
 	}
 	row.Data.SiteId = row.Data.SiteName
@@ -2204,8 +2254,11 @@ func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
 			"Contact email cannot exceed 254 characters",
 		)
 	}
-	if len(row.Data.Address) > 250 {
+	if len(row.Data.Address) > 250 || len(row.Data.Street) > 250 {
 		row.Errors = append(row.Errors, "Address cannot exceed 250 characters")
+	}
+	if len(row.Data.City) > 100 || len(row.Data.State) > 50 || len(row.Data.Zip) > 20 {
+		row.Errors = append(row.Errors, "City, state, or ZIP exceeds its maximum length")
 	}
 
 	if row.Data.ContactEmail != "" {
@@ -3529,6 +3582,10 @@ func CommitSitesImportHandler(w http.ResponseWriter, r *http.Request) {
 		site := database.Site{
 			Name:    data.SiteName,
 			Address: data.Address,
+			Street:  data.Street,
+			City:    data.City,
+			State:   data.State,
+			Zip:     data.Zip,
 			Contact: data.ContactName,
 			Phone:   data.ContactNumber,
 			Email:   data.ContactEmail,
@@ -3901,7 +3958,7 @@ func PreviewSitesImportHandler(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 
-		previewRow := buildSitePreviewRow(csvRowNumber, record)
+		previewRow := buildSitePreviewRow(csvRowNumber, record, len(header))
 		previewRow.Data.SiteName = strings.TrimSpace(
 			previewRow.Data.SiteName,
 		)
@@ -6169,6 +6226,13 @@ func UpdateSite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Site address cannot exceed 250 characters", http.StatusBadRequest)
 		return
 	}
+	if siteJson.Street != nil && len(strings.TrimSpace(*siteJson.Street)) > 250 ||
+		siteJson.City != nil && len(strings.TrimSpace(*siteJson.City)) > 100 ||
+		siteJson.State != nil && len(strings.TrimSpace(*siteJson.State)) > 50 ||
+		siteJson.Zip != nil && len(strings.TrimSpace(*siteJson.Zip)) > 20 {
+		http.Error(w, "Site address fields exceed their maximum length", http.StatusBadRequest)
+		return
+	}
 
 	err = sc.UpdateWithContext(r.Context(), sc.ConvJsonToSite(siteJson), tId)
 	if err != nil {
@@ -7288,7 +7352,7 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 		siteCursor, findErr := database.Client.Database(database.Database).Collection("sites").Find(
 			ctx,
 			bson.M{"tenantId": tId, "name": bson.M{"$in": siteNames}},
-			options.Find().SetProjection(bson.M{"_id": 0, "name": 1, "address": 1}),
+			options.Find().SetProjection(bson.M{"_id": 0, "name": 1, "address": 1, "street": 1, "city": 1, "state": 1, "zip": 1}),
 		)
 		if findErr != nil {
 			log.Printf("GetGames: unable to load site addresses: %v", findErr)
@@ -7297,12 +7361,16 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 				var site struct {
 					Name    string `bson:"name"`
 					Address string `bson:"address"`
+					Street  string `bson:"street"`
+					City    string `bson:"city"`
+					State   string `bson:"state"`
+					Zip     string `bson:"zip"`
 				}
 				if err := siteCursor.Decode(&site); err != nil {
 					log.Printf("GetGames: unable to read a site address: %v", err)
 					continue
 				}
-				siteAddresses[site.Name] = strings.TrimSpace(site.Address)
+				siteAddresses[site.Name] = siteMapQuery(site.Street, site.City, site.State, site.Zip, site.Address)
 			}
 			if err := siteCursor.Err(); err != nil {
 				log.Printf("GetGames: error reading site addresses: %v", err)
@@ -8810,7 +8878,7 @@ func dataExportHeader(name string) []string {
 	case "officials":
 		return []string{"firstname", "lastname", "phone", "email", "address"}
 	case "sites":
-		return []string{"sitename", "address", "contactname", "contactnumber", "contactemail"}
+		return []string{"sitename", "street", "city", "state", "zip", "contactname", "contactnumber", "contactemail"}
 	case "games":
 		return []string{"gameid", "date", "taxyear", "time", "sport", "site", "field", "numofgames", "level", "gamefee", "travelpay", "assignorfee", "association", "status", "official1", "official2", "official3", "official4", "official5", "official6", "official7", "official8", "official9", "official10", "assignor", "home", "visitor", "notes"}
 	case "levels":
@@ -8831,7 +8899,11 @@ func dataExportRow(name string, doc bson.M) ([]string, error) {
 	case "officials":
 		row = []string{get("firstName"), get("lastName"), get("phone"), get("email"), get("address")}
 	case "sites":
-		row = []string{get("name", "siteName"), get("address"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail")}
+		street := get("street")
+		if street == "" {
+			street = get("address")
+		}
+		row = []string{get("name", "siteName"), street, get("city"), get("state"), get("zip"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail")}
 	case "levels":
 		row = []string{get("sport"), get("name"), get("gameFee"), get("active")}
 	case "expenses":
