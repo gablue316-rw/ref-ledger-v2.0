@@ -59,7 +59,7 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			case *database.AssociationDoc:
 				records = append(records, map[string]interface{}{"id": doc.Id, "version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "assignors": doc.Assignors})
 			case *database.SiteDoc:
-				records = append(records, map[string]interface{}{"version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email})
+				records = append(records, map[string]interface{}{"version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "address": doc.Address})
 			}
 		}
 		if err := cursor.Err(); err != nil {
@@ -176,7 +176,12 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Site name cannot be changed", http.StatusBadRequest)
 			return
 		}
+		if len(strings.TrimSpace(input.Address)) > 250 {
+			http.Error(w, "Site address cannot exceed 250 characters", http.StatusBadRequest)
+			return
+		}
 		update["contact"] = strings.TrimSpace(input.Contact)
+		update["address"] = strings.TrimSpace(input.Address)
 	}
 	trace := database.NewWriteTrace(r.Context(), collection+".update", collection, tenant, "", "", nil)
 	result, err := coll.UpdateOne(r.Context(), database.SnapshotFilter(raw), bson.M{"$set": update})

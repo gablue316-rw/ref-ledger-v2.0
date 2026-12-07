@@ -102,7 +102,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    const names={official:'Official',site:'Site',assignor:'Assignor',association:'Association',level:'Level',sport:'Sport'};
    const definitions={
     official:[['firstName','First name','text',true],['lastName','Last name','text',true],['phone','Phone','tel',false],['email','Email','email',false],['address','Address','text',false]],
-    site:[['name','Site name','text',true],['contact','Contact name','text',false],['phone','Phone','tel',false],['email','Email','email',false]],
+    site:[['name','Site name','text',true],['contact','Contact name','text',false],['phone','Phone','tel',false],['email','Email','email',false],['address','Address','text',false]],
     assignor:[['name','Assignor name','text',true]],
     association:[['id','Association ID','text',true],['name','Association name','text',true],['contact','Contact name','text',false],['phone','Phone','tel',false],['email','Email','email',false]],
     level:[['sport','Sport','select',true],['name','Level name','text',true],['gameFee','Game fee','number',true]],
@@ -130,6 +130,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
      input.type=inputType;input.required=required;
      if(name==='gameFee'){input.min='0';input.step='0.01';input.value='0.00';}
      if(name==='name'&&type==='level')input.maxLength=50;
+     if(name==='address'&&type==='site')input.maxLength=250;
     }else{
      input.required=required;
      const choices=type==='sport'?catalog.availableSports||[]:catalog.sports;

@@ -338,6 +338,7 @@ type GameView struct {
 	Time          string         `json:"Time"`
 	Sport         string         `json:"Sport"`
 	Site          string         `json:"Site"`
+	SiteAddress   string         `json:"SiteAddress,omitempty"`
 	Field         string         `json:"Field"`
 	NumOfGames    int64          `json:"NumOfGames"`
 	Level         string         `json:"Level"`

@@ -472,7 +472,7 @@ input:focus-visible {
                     Export Sites
                 </h2>
                 <p class="help">
-                    Export all sites to a CSV file, including contact name, number, and email.
+                    Export all sites to a CSV file, including address and contact details.
                 </p>
                 <div class="field">
                     <label for="exportPrefix">
@@ -527,7 +527,7 @@ input:focus-visible {
                         No file selected.
                     </p>
                     <p class="csv-help">
-                        CSV columns: sitename,contactname,contactnumber,contactemail. Files must be no larger than 5 MB.
+                        CSV columns: sitename,address,contactname,contactnumber,contactemail. Older files without address are also supported. Files must be no larger than 5 MB.
                     </p>
                     <div class="buttons">
                         <button class="btn blue" disabled="" id="previewBtn">
@@ -583,6 +583,9 @@ input:focus-visible {
                                         </th>
                                         <th>
                                             Site Name
+                                        </th>
+                                        <th>
+                                            Address
                                         </th>
                                         <th>
                                             Contact Name
@@ -742,6 +745,9 @@ input:focus-visible {
                                     Site Name
                                 </th>
                                 <th>
+                                    Address
+                                </th>
+                                <th>
                                     Contact Name
                                 </th>
                                 <th>
@@ -800,11 +806,12 @@ input:focus-visible {
         <script>
             'use strict';
 const $ = id => document.getElementById(id);
-const fields = ['name', 'contact', 'phone', 'email'];
+const fields = ['name', 'address', 'contact', 'phone', 'email'];
 
 // Shared CSV contract: matches the Settings site export exactly.
 const siteCSVHeaders = [
     'sitename',
+    'address',
     'contactname',
     'contactnumber',
     'contactemail'
@@ -812,20 +819,29 @@ const siteCSVHeaders = [
 
 function siteCSVField(header) {
     const name = header.trim().toLowerCase();
-    const index = siteCSVHeaders.findIndex(value => value.toLowerCase() === name);
-    return index >= 0 ? fields[index] : name;
+    const aliases = {
+        sitename: 'name',
+        siteaddress: 'address',
+        address: 'address',
+        contactname: 'contact',
+        contactnumber: 'phone',
+        contactemail: 'email'
+    };
+    return aliases[name] || name;
 }
 
 function siteCSVColumnMap(headers) {
     // Legacy short headers remain readable, but all new exports use the shared contract.
     const mapped = headers.map(siteCSVField);
-    if (new Set(mapped).size !== mapped.length || fields.some(key => !mapped.includes(key))) {
+    const hasLegacyFields = ['name', 'contact', 'phone', 'email'].every(key => mapped.includes(key));
+    if (new Set(mapped).size !== mapped.length || !hasLegacyFields ||
+        (mapped.length !== 4 && (mapped.length !== 5 || !mapped.includes('address')))) {
         throw new Error('CSV headers must include: ' + siteCSVHeaders.join(', '));
     }
     return mapped;
 }
 
-const labels = ['Site Name', 'Contact Name', 'Contact Number', 'Contact Email'];
+const labels = ['Site Name', 'Address', 'Contact Name', 'Contact Number', 'Contact Email'];
 
 let sites = [],
     visible = [],
@@ -846,6 +862,7 @@ function fieldControls(container, prefix) {
         input.id = prefix + key;
         input.type = key === 'email' ? 'email' : 'text';
         input.required = key === 'name';
+        if (key === 'address') input.maxLength = 250;
         if (prefix === 'edit_' && key === 'name') input.readOnly = true;
         div.append(label, input);
         $(container).append(div);
@@ -993,7 +1010,7 @@ function render() {
     if (!visible.length) {
         const row = document.createElement('tr');
         const td = cell(row, 'No sites found.');
-        td.colSpan = 7;
+        td.colSpan = 8;
         $('registryBody').append(row);
     }
     $('registryCount').textContent = visible.length + ' of ' + sites.length +
@@ -1414,8 +1431,7 @@ $('previewBtn').onclick = async () => {
         const header = siteCSVColumnMap(rows.shift());
         const seen = new Set(existing.map(site => site.name));
         preview = rows.map((columns, index) => {
-            const site = Object.fromEntries(fields.map(key => [key, (columns[header
-                .indexOf(key)] ?? '').trim()]));
+            const site = Object.fromEntries(fields.map(key => [key, (columns[header.indexOf(key)] ?? '').trim()]));
             let error = '';
             if (columns.length !== header.length) error =
                 'Column count does not match header.';

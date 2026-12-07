@@ -3,7 +3,26 @@ package database
 import (
 	"net/url"
 	"testing"
+
+	"go.mongodb.org/mongo-driver/bson"
 )
+
+func TestSiteAddressSurvivesDocumentConversions(t *testing.T) {
+	const address = "564 W Crogan St NW, Lawrenceville, GA 30046"
+	collection := &SiteCollection{}
+	site := collection.ConvJsonToSite(SiteJson{Name: "Central Gwinnett HS", Address: address})
+	encoded, err := bson.Marshal(collection.convSiteToDoc(site))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc SiteDoc
+	if err := bson.Unmarshal(encoded, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := collection.convDocToSite(doc).Address; got != address {
+		t.Fatalf("site address = %q, want %q", got, address)
+	}
+}
 
 func TestBuildAtlasURIUsesAdminAuthenticationAndTLS(t *testing.T) {
 	t.Setenv("MONGODB_USERNAME", "monitor-test@example.test")
