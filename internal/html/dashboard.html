@@ -1517,7 +1517,7 @@ document
         });
     });
 
-async function loadOfficialDetails(officialId, defaultMessage) {
+async function loadOfficialDetails(officialId, game) {
     try {
         const response = await fetch(
             `/api/officials/${encodeURIComponent(officialId)}`
@@ -1551,7 +1551,7 @@ async function loadOfficialDetails(officialId, defaultMessage) {
             phoneLink.href = `sms:${smsNumber}`;
             phoneLink.onclick = event => {
                 event.preventDefault();
-                openOfficialTextComposer([smsNumber], defaultMessage);
+                openOfficialTextComposer([smsNumber], defaultOfficialText(game));
             };
 
             phoneLink.setAttribute(
@@ -1611,7 +1611,7 @@ document.addEventListener("click", event => {
 
     const officialId = link.dataset.officialId;
 
-    loadOfficialDetails(officialId, link.closest(".officials-with-text").dataset.textDraft);
+    loadOfficialDetails(officialId, JSON.parse(link.closest(".officials-with-text").dataset.textGame));
 });
 
 document.addEventListener("change", function (event) {
@@ -2940,8 +2940,8 @@ function renderOfficialAssignments(game) {
         official.name !== "Unassigned" && (official.officialId || official.name));
     if (!recipients.length) return names;
     const data = escapeOfficialHTML(JSON.stringify(recipients));
-    const draft = escapeOfficialHTML(defaultOfficialText(game));
-    return `<div class="officials-with-text" data-text-draft="${draft}"><div>${names}</div><button type="button"
+    const textGame = escapeOfficialHTML(JSON.stringify({Site: game.Site, Date: game.Date, Time: game.Time}));
+    return `<div class="officials-with-text" data-text-game="${textGame}"><div>${names}</div><button type="button"
         class="group-text-btn" data-officials="${data}"
         title="Text this game's officials" aria-label="Text this game's officials">
         <i class="fa-solid fa-comments" aria-hidden="true"></i></button></div>`;
@@ -2959,18 +2959,40 @@ function normalizeTextPhone(value) {
     return "";
 }
 
-function defaultOfficialText(game) {
-    const site = String(game.Site ?? "").trim();
-    // Use the same local clock time shown on the Dashboard.
-    const start = /^(1[0-2]|[1-9]):([0-5][0-9]) (AM|PM)$/i.exec(String(game.Time ?? "").trim());
-    if (!site || !start) return "";
+function defaultOfficialText(game, now = new Date()) {
+    const site = String(game.Site ?? '').trim();
+    const time = /^(1[0-2]|[1-9]):([0-5]\d) (AM|PM)$/i.exec(String(game.Time ?? '').trim());
+    const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/.exec(String(game.Date ?? '').trim());
+    if (!site || !time || !date) return '';
 
-    const [, hour, minutes, period] = start;
-    const startHour = Number(hour) % 12 + (period.toUpperCase() === "PM" ? 12 : 0);
+    const [, hour, minutes, period] = time;
+    const startHour = Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0);
     const arrivalHour = (startHour + 23) % 24;
-    const arrivalTime = `${arrivalHour % 12 || 12}:${minutes} ${arrivalHour < 12 ? "AM" : "PM"}`;
-    const arrivalDay = startHour === 0 ? " the day before the game" : "";
-    return `See you at ${site} at ${arrivalTime}${arrivalDay}. Please confirm.`;
+    const arrivalTime = `${arrivalHour % 12 || 12}:${minutes} ${arrivalHour < 12 ? 'AM' : 'PM'}`;
+    const [, month, day, year] = date;
+    // Use UTC for calendar arithmetic so daylight saving cannot shift the day.
+    const arrival = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    if (arrival.getUTCMonth() + 1 !== Number(month) || arrival.getUTCDate() !== Number(day)) return '';
+    if (startHour === 0) arrival.setUTCDate(arrival.getUTCDate() - 1);
+
+    const easternToday = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York'}).format(now);
+    const [currentMonth, currentDay, currentYear] = easternToday.split('/').map(Number);
+    const today = Date.UTC(currentYear, currentMonth - 1, currentDay);
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    let when;
+    if (arrival.getTime() === today) {
+        when = ' today';
+    } else if (arrival.getTime() === tomorrow.getTime()) {
+        when = ' tomorrow';
+    } else {
+        const formatted = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+        }).format(arrival);
+        when = `, ${formatted}`;
+    }
+    const draft = `See you at ${site}${when} at ${arrivalTime}. Please confirm.`;
+    return draft.length <= 500 ? draft : '';
 }
 
 function openOfficialTextComposer(phones, defaultMessage) {
@@ -3042,7 +3064,7 @@ async function openOfficialsGroupText(button) {
             showMessage("No officials assigned to this game have a valid phone number.", "info");
             return;
         }
-        openOfficialTextComposer(phones, button.closest(".officials-with-text").dataset.textDraft);
+        openOfficialTextComposer(phones, defaultOfficialText(JSON.parse(button.closest(".officials-with-text").dataset.textGame)));
     } catch (error) {
         showMessage(error.message || "Unable to open the group text message.", "error");
     } finally {
