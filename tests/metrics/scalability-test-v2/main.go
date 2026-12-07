@@ -98,6 +98,13 @@ func (u *actor) delay(min, max time.Duration) time.Duration {
 }
 func money(cents int64) string { return fmt.Sprintf("%d.%02d", cents/100, cents%100) }
 
+func firstAssignor(association database.AssociationDoc) string {
+	if len(association.AssignorContacts) > 0 {
+		return association.AssignorContacts[0].Name
+	}
+	return "Unassigned"
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -421,7 +428,7 @@ func (h *harness) modify(ctx context.Context, u *actor, index, action int) error
 	contact := firstNames[u.rng.Intn(len(firstNames))] + " " + lastNames[u.rng.Intn(len(lastNames))]
 	switch index {
 	case 0:
-		a := database.Association{Id: tag, Name: fmt.Sprintf("Georgia Sports Association %d", id), Contact: contact, Phone: "770-555-0100", Email: "assignor@test.com", Assignors: contact}
+		a := database.Association{Id: tag, Name: fmt.Sprintf("Georgia Sports Association %d", id), Contact: contact, Phone: "770-555-0100", Email: "assignor@test.com", AssignorContacts: []database.AssignorContact{{Name: contact, Phone: "770-555-0100"}}}
 		if action == 0 {
 			return u.ac.Add(a, u.TenantID)
 		}
@@ -442,7 +449,7 @@ func (h *harness) modify(ctx context.Context, u *actor, index, action int) error
 			}
 			return u.ac.Delete(doc.Id, u.TenantID, doc.Version)
 		}
-		a = database.Association{Version: doc.Version, Id: doc.Id, Name: doc.Name, Contact: tag, Phone: doc.Phone, Email: doc.Email, Assignors: doc.Assignors}
+		a = database.Association{Version: doc.Version, Id: doc.Id, Name: doc.Name, Contact: tag, Phone: doc.Phone, Email: doc.Email, AssignorContacts: doc.AssignorContacts}
 		return u.ac.Update(a, u.TenantID)
 	case 4:
 		s := database.Site{Name: fmt.Sprintf("Georgia Park %d", id), Contact: contact, Phone: "770-555-0101", Email: "site@test.com"}
@@ -546,7 +553,7 @@ func (h *harness) modify(ctx context.Context, u *actor, index, action int) error
 				assignments = append(assignments, assignment)
 			}
 			date := time.Now().AddDate(0, 0, 1+u.rng.Intn(90))
-			g := model.GameDescriptor{GameId: fmt.Sprint(id), Date: date.Format("1/2/2006"), Time: fmt.Sprintf("%d:%02d PM", 1+u.rng.Intn(10), u.rng.Intn(60)), Sport: sport, Site: site.Name, Field: "1", NumOfGames: "1", Level: "Varsity", Home: "Home School", Visitor: "Visitor School", GameFee: money(int64(4500 + u.rng.Intn(5001))), TravelPay: "0.00", AssignorFee: "0.00", Association: a.Id, Status: "Pending", Assignor: strings.TrimSpace(strings.Split(a.Assignors, ",")[0]), TaxYear: date.Format("2006"), Notes: tag, Officials: assignments}
+			g := model.GameDescriptor{GameId: fmt.Sprint(id), Date: date.Format("1/2/2006"), Time: fmt.Sprintf("%d:%02d PM", 1+u.rng.Intn(10), u.rng.Intn(60)), Sport: sport, Site: site.Name, Field: "1", NumOfGames: "1", Level: "Varsity", Home: "Home School", Visitor: "Visitor School", GameFee: money(int64(4500 + u.rng.Intn(5001))), TravelPay: "0.00", AssignorFee: "0.00", Association: a.Id, Status: "Pending", Assignor: firstAssignor(a), TaxYear: date.Format("2006"), Notes: tag, Officials: assignments}
 			return u.gc.Add(u.TenantID, g)
 		}
 		var doc model.GameDoc

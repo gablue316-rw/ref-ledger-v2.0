@@ -1762,7 +1762,6 @@ type AssociationJson struct {
 	Contact          string            `json:"contact"`
 	Phone            string            `json:"phone"`
 	Email            string            `json:"email"`
-	Assignors        string            `json:"assignors"`
 	AssignorContacts []AssignorContact `json:"assignorContacts"`
 }
 
@@ -1773,7 +1772,6 @@ type AssociationDoc struct {
 	Contact          string            `bson:"contact,omitempty"`
 	Phone            string            `bson:"phone,omitempty"`
 	Email            string            `bson:"email,omitempty"`
-	Assignors        string            `bson:"assignors,omitempty"`
 	AssignorContacts []AssignorContact `bson:"assignorContacts"`
 	TenantId         string            `bson:"tenantId"`
 }
@@ -1785,7 +1783,6 @@ type Association struct {
 	Contact          string
 	Phone            string
 	Email            string
-	Assignors        string
 	AssignorContacts []AssignorContact `json:"assignorContacts"`
 }
 
@@ -1832,7 +1829,6 @@ func (ac *AssociationCollection) ConvAssocJsonToAssoc(
 		Contact:          association.Contact,
 		Phone:            association.Phone,
 		Email:            association.Email,
-		Assignors:        association.Assignors,
 		AssignorContacts: association.AssignorContacts,
 	}
 }
@@ -1845,7 +1841,6 @@ func (ac *AssociationCollection) convAssocToDoc(association Association) Associa
 		Contact:          association.Contact,
 		Phone:            association.Phone,
 		Email:            association.Email,
-		Assignors:        association.Assignors,
 		AssignorContacts: association.AssignorContacts,
 	}
 }
@@ -1858,8 +1853,7 @@ func (ac *AssociationCollection) convDocToAssociation(doc AssociationDoc) Associ
 		Contact:          doc.Contact,
 		Phone:            doc.Phone,
 		Email:            doc.Email,
-		Assignors:        AssignorContactNames(doc.EffectiveAssignorContacts()),
-		AssignorContacts: doc.EffectiveAssignorContacts(),
+		AssignorContacts: doc.AssignorContacts,
 	}
 }
 
@@ -1902,7 +1896,8 @@ func (ac *AssociationCollection) AddWithContext(parentCtx context.Context, assoc
 		return fmt.Errorf("association email address is invalid")
 	}
 
-	if err := association.prepareAssignors(nil); err != nil {
+	contacts, err := NormalizeAssignorContacts(association.AssignorContacts)
+	if err != nil {
 		return err
 	}
 
@@ -1922,6 +1917,7 @@ func (ac *AssociationCollection) AddWithContext(parentCtx context.Context, assoc
 
 	doc := ac.convAssocToDoc(association)
 	doc.TenantId = tenantId
+	doc.AssignorContacts = contacts
 
 	trace := NewWriteTrace(ctx, "association.insert", ac.Coll.Name(), tenantId, "", "", map[string]any{
 		"associationId": association.Id,
@@ -1953,7 +1949,7 @@ func (ac *AssociationCollection) AddAssignorWithContext(parentCtx context.Contex
 	name = strings.TrimSpace(name)
 	tenantId = strings.TrimSpace(tenantId)
 	associationId = strings.TrimSpace(associationId)
-	if name == "" || strings.Contains(name, ",") || tenantId == "" || tenantId == "na" || associationId == "" {
+	if name == "" || tenantId == "" || tenantId == "na" || associationId == "" {
 		return fmt.Errorf("assignor name and association are required")
 	}
 
@@ -1976,7 +1972,7 @@ func (ac *AssociationCollection) AddAssignorWithContext(parentCtx context.Contex
 		if err := bson.Unmarshal(raw, &doc); err != nil {
 			return fmt.Errorf("failed to read association assignors: %w", err)
 		}
-		entries := doc.EffectiveAssignorContacts()
+		entries := doc.AssignorContacts
 		if assignorIndex(entries, name) >= 0 {
 			return fmt.Errorf("assignor %q already exists for association %q", name, associationId)
 		}
@@ -1985,7 +1981,7 @@ func (ac *AssociationCollection) AddAssignorWithContext(parentCtx context.Contex
 			return err
 		}
 		result, err := ac.Coll.UpdateOne(ctx, SnapshotFilter(raw), bson.M{"$set": bson.M{
-			"assignors": AssignorContactNames(entries), "assignorContacts": entries,
+			"assignorContacts": entries,
 		}})
 		if err != nil {
 			trace.Failure(err, nil, "failed")
@@ -2068,7 +2064,7 @@ func (ac *AssociationCollection) AssignorExists(
 		)
 	}
 
-	return assignorIndex(doc.EffectiveAssignorContacts(), name) >= 0, nil
+	return assignorIndex(doc.AssignorContacts, name) >= 0, nil
 }
 
 func (ac *AssociationCollection) GetAssignorNames(
@@ -2103,7 +2099,7 @@ func (ac *AssociationCollection) GetAssignorNames(
 			return nil, fmt.Errorf("failed to decode assignor document: %w", err)
 		}
 
-		for _, entry := range doc.EffectiveAssignorContacts() {
+		for _, entry := range doc.AssignorContacts {
 			unique[entry.Name] = struct{}{}
 		}
 	}
@@ -2171,26 +2167,17 @@ func (ac *AssociationCollection) UpdateWithContext(parentCtx context.Context, as
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
 
-	raw, err := ac.Coll.FindOne(ctx, identity).Raw()
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return ErrConflict
-	}
+	contacts, err := NormalizeAssignorContacts(association.AssignorContacts)
 	if err != nil {
 		return err
 	}
-	if RecordVersion(raw) != association.Version {
-		return ErrConflict
-	}
-	var previous AssociationDoc
-	if err := bson.Unmarshal(raw, &previous); err != nil {
-		return err
-	}
-	if err := association.prepareAssignors(previous.EffectiveAssignorContacts()); err != nil {
+	filter, err := ConditionalFilter(ctx, ac.Coll, identity, association.Version)
+	if err != nil {
 		return err
 	}
 	doc := ac.convAssocToDoc(association)
 	doc.TenantId = tenantId
-	filter := SnapshotFilter(raw)
+	doc.AssignorContacts = contacts
 
 	trace := NewWriteTrace(ctx, "association.update", ac.Coll.Name(), tenantId, "", "", map[string]any{
 		"associationId": association.Id,

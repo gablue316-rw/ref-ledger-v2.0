@@ -21,7 +21,7 @@ func TestMobileCatalogUsesAccountCollections(t *testing.T) {
 		mt.AddMockResponses(
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".users", mtest.FirstBatch, bson.D{{Key: "sports", Value: bson.A{"Softball", "Basketball", "Softball"}}, {Key: "passwordHash", Value: "not-for-response"}}),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".sports", mtest.FirstBatch, bson.D{{Key: "name", Value: "Softball"}, {Key: "active", Value: true}}, bson.D{{Key: "name", Value: "Basketball"}, {Key: "active", Value: true}}, bson.D{{Key: "name", Value: "Volleyball"}, {Key: "active", Value: true}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+".associations", mtest.FirstBatch, bson.D{{Key: "id", Value: "MSO"}, {Key: "name", Value: "Softball Association"}, {Key: "assignors", Value: " Jane Smith, John Doe,Jane Smith "}, {Key: "phone", Value: "private-contact"}}),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".associations", mtest.FirstBatch, bson.D{{Key: "id", Value: "MSO"}, {Key: "name", Value: "Softball Association"}, {Key: "assignorContacts", Value: bson.A{bson.M{"name": "Jane Smith", "phone": "private-assignor"}, bson.M{"name": "John Doe"}}}, {Key: "phone", Value: "private-contact"}}),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".sites", mtest.FirstBatch, bson.D{{Key: "name", Value: "Central"}}),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".levels", mtest.FirstBatch, bson.D{{Key: "name", Value: "Varsity"}, {Key: "sport", Value: "Softball"}, {Key: "active", Value: true}, {Key: "gameFee", Value: int64(6550)}}),
 		)
