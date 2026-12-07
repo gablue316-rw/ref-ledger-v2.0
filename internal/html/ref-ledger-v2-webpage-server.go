@@ -6165,6 +6165,11 @@ func UpdateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(strings.TrimSpace(siteJson.Address)) > 250 {
+		http.Error(w, "Site address cannot exceed 250 characters", http.StatusBadRequest)
+		return
+	}
+
 	err = sc.UpdateWithContext(r.Context(), sc.ConvJsonToSite(siteJson), tId)
 	if err != nil {
 		if writeConflict(w, err) {
