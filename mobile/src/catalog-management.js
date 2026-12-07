@@ -26,12 +26,28 @@ export function createCatalogManagement(type,root,onChanged,send=request){
  const add=element('button',`Add ${definition.title.toLowerCase()}`);add.type='button';
  const refresh=element('button','Refresh');refresh.type='button';refresh.className='secondary';
  const list=element('div');
- actions.append(add,refresh);root.append(actions,message,list);
+ const search=type==='official'?element('input'):null;
+ actions.append(add,refresh);root.append(actions);
+ if(search){
+  const label=element('label','Search officials');
+  search.type='search';search.name='official-search';search.placeholder='First or last name';
+  label.append(search);root.append(label);
+ }
+ root.append(message,list);
  const controls=()=>{add.hidden=!canWrite;add.disabled=busy;refresh.disabled=busy;};
  const setMessage=(text,error=false)=>{message.textContent=text;message.className=`mobile-message${error?' mobile-error':''}`;};
  const render=()=>{
   list.replaceChildren();
-  for(const record of records){
+  const terms=search?.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)??[];
+  const matches=terms.length?records.filter(record=>{
+   const fullName=name(type,record).toLocaleLowerCase();
+   return terms.every(term=>fullName.includes(term));
+  }):records;
+  if(terms.length&&records.length&&!matches.length){
+   const empty=element('p','No officials match your search.');
+   empty.setAttribute('role','status');list.append(empty);
+  }
+  for(const record of matches){
    const card=element('article');card.className='mobile-record';
    card.append(element('h3',name(type,record)));
    if(canWrite){
@@ -103,6 +119,7 @@ export function createCatalogManagement(type,root,onChanged,send=request){
   };
   dialog.showModal();form.querySelector('input')?.focus();
  }
+ if(search)search.oninput=render;
  add.onclick=()=>openForm(null);refresh.onclick=load;
- return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
+ return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];if(search)search.value='';refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
 }

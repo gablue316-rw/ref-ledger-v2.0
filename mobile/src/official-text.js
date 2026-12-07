@@ -34,17 +34,39 @@ export function officialTextRecipients(assignments, directory) {
  return {recipients: [...recipients.values()], missing};
 }
 
-export function officialTextDraft(game) {
+export function officialTextDraft(game, now = new Date()) {
  const site = String(game.Site ?? '').trim();
  const time = /^(1[0-2]|[1-9]):([0-5]\d) (AM|PM)$/i.exec(String(game.Time ?? '').trim());
- if (!site || !time) return '';
+ const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/.exec(String(game.Date ?? '').trim());
+ if (!site || !time || !date) return '';
 
  const [, hour, minutes, period] = time;
  const startHour = Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0);
  const arrivalHour = (startHour + 23) % 24;
  const arrivalTime = `${arrivalHour % 12 || 12}:${minutes} ${arrivalHour < 12 ? 'AM' : 'PM'}`;
- const day = startHour === 0 ? ' the day before the game' : '';
- const draft = `See you at ${site} at ${arrivalTime}${day}. Please confirm.`;
+ const [, month, day, year] = date;
+ // Use UTC for calendar arithmetic so daylight saving cannot shift the day.
+ const arrival = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+ if (arrival.getUTCMonth() + 1 !== Number(month) || arrival.getUTCDate() !== Number(day)) return '';
+ if (startHour === 0) arrival.setUTCDate(arrival.getUTCDate() - 1);
+
+ const easternToday = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York'}).format(now);
+ const [currentMonth, currentDay, currentYear] = easternToday.split('/').map(Number);
+ const today = Date.UTC(currentYear, currentMonth - 1, currentDay);
+ const tomorrow = new Date(today);
+ tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+ let when;
+ if (arrival.getTime() === today) {
+  when = ' today';
+ } else if (arrival.getTime() === tomorrow.getTime()) {
+  when = ' tomorrow';
+ } else {
+  const formatted = new Intl.DateTimeFormat('en-US', {
+   timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+  }).format(arrival);
+  when = `, ${formatted}`;
+ }
+ const draft = `See you at ${site}${when} at ${arrivalTime}. Please confirm.`;
  return draft.length <= textLimit ? draft : '';
 }
 
