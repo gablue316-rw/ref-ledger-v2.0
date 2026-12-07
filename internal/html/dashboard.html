@@ -636,6 +636,26 @@ body {
 .group-text-btn:hover { color: #1d4ed8; }
 .group-text-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; border-radius: 3px; }
 .group-text-btn:disabled { opacity: 0.5; cursor: wait; }
+
+#officialTextDialog {
+    width: min(28rem, calc(100% - 2rem));
+    box-sizing: border-box;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 1.25rem;
+}
+
+#officialTextDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#officialTextDialog h2 { margin-top: 0; }
+#officialTextDialog textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: .4rem;
+    font: inherit;
+    resize: vertical;
+}
+.official-text-actions { display: flex; justify-content: flex-end; gap: .75rem; }
 /* Notes use the existing game editor and save endpoint. */
 .notes-game-btn { padding: 4px; border: 0; background: transparent; color: #2563eb; font-size: 18px; cursor: pointer; }
 .notes-game-btn.notes-empty { color: #9ca3af; }
@@ -1497,7 +1517,7 @@ document
         });
     });
 
-async function loadOfficialDetails(officialId) {
+async function loadOfficialDetails(officialId, game) {
     try {
         const response = await fetch(
             `/api/officials/${encodeURIComponent(officialId)}`
@@ -1529,6 +1549,10 @@ async function loadOfficialDetails(officialId) {
 
             phoneLink.textContent = phoneNumber;
             phoneLink.href = `sms:${smsNumber}`;
+            phoneLink.onclick = event => {
+                event.preventDefault();
+                openOfficialTextComposer([smsNumber], defaultOfficialText(game));
+            };
 
             phoneLink.setAttribute(
                 "aria-label",
@@ -1538,6 +1562,7 @@ async function loadOfficialDetails(officialId) {
         } else {
             phoneLink.textContent = "Not available";
             phoneLink.removeAttribute("href");
+            phoneLink.onclick = null;
             phoneLink.removeAttribute("aria-label");
         }
 
@@ -1586,7 +1611,7 @@ document.addEventListener("click", event => {
 
     const officialId = link.dataset.officialId;
 
-    loadOfficialDetails(officialId);
+    loadOfficialDetails(officialId, JSON.parse(link.closest(".officials-with-text").dataset.textGame));
 });
 
 document.addEventListener("change", function (event) {
@@ -2915,7 +2940,8 @@ function renderOfficialAssignments(game) {
         official.name !== "Unassigned" && (official.officialId || official.name));
     if (!recipients.length) return names;
     const data = escapeOfficialHTML(JSON.stringify(recipients));
-    return `<div class="officials-with-text"><div>${names}</div><button type="button"
+    const textGame = escapeOfficialHTML(JSON.stringify({Site: game.Site, Date: game.Date, Time: game.Time}));
+    return `<div class="officials-with-text" data-text-game="${textGame}"><div>${names}</div><button type="button"
         class="group-text-btn" data-officials="${data}"
         title="Text this game's officials" aria-label="Text this game's officials">
         <i class="fa-solid fa-comments" aria-hidden="true"></i></button></div>`;
@@ -2931,6 +2957,75 @@ function normalizeTextPhone(value) {
         /^1[2-9]\d{2}[2-9]\d{6}$/.test(digits)) return `+${digits}`;
     if (raw.startsWith("+") && !digits.startsWith("1") && /^[1-9]\d{7,14}$/.test(digits)) return `+${digits}`;
     return "";
+}
+
+function defaultOfficialText(game, now = new Date()) {
+    const site = String(game.Site ?? '').trim();
+    const time = /^(1[0-2]|[1-9]):([0-5]\d) (AM|PM)$/i.exec(String(game.Time ?? '').trim());
+    const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/.exec(String(game.Date ?? '').trim());
+    if (!site || !time || !date) return '';
+
+    const [, hour, minutes, period] = time;
+    const startHour = Number(hour) % 12 + (period.toUpperCase() === 'PM' ? 12 : 0);
+    const arrivalHour = (startHour + 23) % 24;
+    const arrivalTime = `${arrivalHour % 12 || 12}:${minutes} ${arrivalHour < 12 ? 'AM' : 'PM'}`;
+    const [, month, day, year] = date;
+    // Use UTC for calendar arithmetic so daylight saving cannot shift the day.
+    const arrival = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    if (arrival.getUTCMonth() + 1 !== Number(month) || arrival.getUTCDate() !== Number(day)) return '';
+    if (startHour === 0) arrival.setUTCDate(arrival.getUTCDate() - 1);
+
+    const easternToday = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York'}).format(now);
+    const [currentMonth, currentDay, currentYear] = easternToday.split('/').map(Number);
+    const today = Date.UTC(currentYear, currentMonth - 1, currentDay);
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    let when;
+    if (arrival.getTime() === today) {
+        when = ' today';
+    } else if (arrival.getTime() === tomorrow.getTime()) {
+        when = ' tomorrow';
+    } else {
+        const formatted = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+        }).format(arrival);
+        when = `, ${formatted}`;
+    }
+    const draft = `See you at ${site}${when} at ${arrivalTime}. Please confirm.`;
+    return draft.length <= 500 ? draft : '';
+}
+
+function openOfficialTextComposer(phones, defaultMessage) {
+    const dialog = document.getElementById("officialTextDialog");
+    if (dialog.open) return;
+
+    const form = dialog.querySelector("form");
+    const message = form.elements.message;
+    const send = form.elements.send;
+    const count = document.getElementById("officialTextCount");
+    const updateMessage = () => {
+        count.textContent = `${message.value.length}/${message.maxLength}`;
+        send.disabled = !message.value.trim() || message.value.length > message.maxLength;
+    };
+
+    message.value = defaultMessage.length <= message.maxLength ? defaultMessage : "";
+    message.oninput = updateMessage;
+    updateMessage();
+    form.onsubmit = event => {
+        event.preventDefault();
+        if (send.disabled) return;
+        const body = encodeURIComponent(message.value);
+        const recipients = phones.join(",");
+        // Apple Messages uses a separate address parameter for group drafts.
+        const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        const destination = appleMobile
+            ? `sms://open?addresses=${recipients};?&body=${body}`
+            : `sms:${recipients}?body=${body}`;
+        dialog.close();
+        window.location.href = destination;
+    };
+    dialog.showModal();
 }
 
 async function openOfficialsGroupText(button) {
@@ -2969,7 +3064,7 @@ async function openOfficialsGroupText(button) {
             showMessage("No officials assigned to this game have a valid phone number.", "info");
             return;
         }
-        window.location.href = `sms:${phones.join(",")}`;
+        openOfficialTextComposer(phones, defaultOfficialText(JSON.parse(button.closest(".officials-with-text").dataset.textGame)));
     } catch (error) {
         showMessage(error.message || "Unable to open the group text message.", "error");
     } finally {
@@ -3726,6 +3821,20 @@ function clearFilters() {
         </button>
     </div>
 </div>
+
+<dialog id="officialTextDialog" aria-labelledby="officialTextTitle">
+    <form>
+        <h2 id="officialTextTitle">Text officials</h2>
+        <label for="officialTextMessage">Message</label>
+        <textarea id="officialTextMessage" name="message" rows="5" maxlength="500"
+            aria-describedby="officialTextCount" autofocus required></textarea>
+        <p id="officialTextCount"></p>
+        <div class="official-text-actions">
+            <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+            <button type="submit" class="btn" name="send">Send</button>
+        </div>
+    </form>
+</dialog>
 
 <script src="/components/inline-catalog.js"></script>
 </body>
