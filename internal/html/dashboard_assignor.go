@@ -13,9 +13,7 @@ import (
 )
 
 type dashboardAssignorContact struct {
-	ID      string `bson:"id"`
-	Contact string `bson:"contact"`
-	Phone   string `bson:"phone"`
+	database.AssociationDoc `bson:",inline"`
 }
 
 func dashboardAssignorName(name string) string {
@@ -28,8 +26,12 @@ func dashboardAssignorName(name string) string {
 
 func (contact dashboardAssignorContact) phoneFor(assignor string) string {
 	name := dashboardAssignorName(assignor)
-	if name != "" && strings.EqualFold(name, strings.TrimSpace(contact.Contact)) {
-		return contact.Phone
+	if name != "" {
+		for _, entry := range contact.EffectiveAssignorContacts() {
+			if strings.EqualFold(name, entry.Name) {
+				return entry.Phone
+			}
+		}
 	}
 	return ""
 }
@@ -53,7 +55,7 @@ func loadDashboardAssignorContacts(ctx context.Context, tenantID string, games [
 	cursor, err := database.Client.Database(database.Database).Collection("associations").Find(
 		ctx,
 		bson.M{"tenantId": tenantID, "id": bson.M{"$in": associationIDs}},
-		options.Find().SetProjection(bson.M{"_id": 0, "id": 1, "contact": 1, "phone": 1}),
+		options.Find().SetProjection(bson.M{"_id": 0, "id": 1, "contact": 1, "phone": 1, "assignors": 1, "assignorContacts": 1}),
 	)
 	if err != nil {
 		log.Printf("GetGames: unable to load association contacts: %v", err)
@@ -66,7 +68,7 @@ func loadDashboardAssignorContacts(ctx context.Context, tenantID string, games [
 			log.Printf("GetGames: unable to read an association contact: %v", err)
 			continue
 		}
-		contacts[contact.ID] = contact
+		contacts[contact.Id] = contact
 	}
 	if err := cursor.Err(); err != nil {
 		log.Printf("GetGames: error reading association contacts: %v", err)

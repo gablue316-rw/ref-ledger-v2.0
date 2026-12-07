@@ -825,6 +825,7 @@ func DownloadAssociationsTemplateHandler(w http.ResponseWriter, r *http.Request)
 		"contactNumber",
 		"contactEmail",
 		"assignors(comma-separated)",
+		"assignorContacts",
 	}
 
 	if err := csvWriter.Write(headers); err != nil {
@@ -1182,12 +1183,13 @@ type OfficialsCommitResponse struct {
 }
 
 type AssociationImportData struct {
-	AssociationId   string `json:"associationId" bson:"associationId"`
-	AssociationName string `json:"associationName" bson:"associationName"`
-	ContactName     string `json:"contactName" bson:"contactName"`
-	ContactNumber   string `json:"contactNumber" bson:"contactNumber"`
-	ContactEmail    string `json:"contactEmail" bson:"contactEmail"`
-	Assignors       string `json:"assignors" bson:"assignors"`
+	AssociationId    string                     `json:"associationId" bson:"associationId"`
+	AssociationName  string                     `json:"associationName" bson:"associationName"`
+	ContactName      string                     `json:"contactName" bson:"contactName"`
+	ContactNumber    string                     `json:"contactNumber" bson:"contactNumber"`
+	ContactEmail     string                     `json:"contactEmail" bson:"contactEmail"`
+	Assignors        string                     `json:"assignors" bson:"assignors"`
+	AssignorContacts []database.AssignorContact `json:"assignorContacts" bson:"assignorContacts,omitempty"`
 }
 
 type AssociationPreviewRow struct {
@@ -1367,6 +1369,11 @@ func validateAssociationsCSVHeader(header []string) error {
 		"contactNumber",
 		"contactEmail",
 		"assignors(comma-separated)",
+		"assignorContacts",
+	}
+
+	if len(header) == len(expected)-1 {
+		expected = expected[:len(header)]
 	}
 
 	if len(header) != len(expected) {
@@ -1378,6 +1385,9 @@ func validateAssociationsCSVHeader(header []string) error {
 	for i := range header {
 		actualName := normalizeHeaderName(header[i])
 		expectedName := normalizeHeaderName(expected[i])
+		if i == 5 && actualName == "assignors" {
+			continue
+		}
 		if actualName != expectedName {
 			return fmt.Errorf(
 				"invalid CSV header in column %d: expected %q but found %q",
@@ -2284,11 +2294,11 @@ func buildAssociationPreviewRow(rowNumber int, record []string) AssociationPrevi
 		Errors:    make([]string, 0),
 	}
 
-	if len(record) != 6 {
+	if len(record) != 6 && len(record) != 7 {
 		row.Errors = append(
 			row.Errors,
 			fmt.Sprintf(
-				"Expected 6 columns but found %d",
+				"Expected 6 or 7 columns but found %d",
 				len(record),
 			),
 		)
@@ -2349,6 +2359,18 @@ func buildAssociationPreviewRow(rowNumber int, record []string) AssociationPrevi
 				row.Errors,
 				"Contact email address is invalid",
 			)
+		}
+	}
+
+	if value := csvColumn(record, 6); value != "" {
+		var entries []database.AssignorContact
+		if err := json.Unmarshal([]byte(value), &entries); err != nil || entries == nil {
+			row.Errors = append(row.Errors, "Assignor contacts must be a JSON array")
+		} else if entries, err := database.NormalizeAssignorContacts(entries); err != nil {
+			row.Errors = append(row.Errors, err.Error())
+		} else {
+			row.Data.AssignorContacts = entries
+			row.Data.Assignors = database.AssignorContactNames(entries)
 		}
 	}
 
@@ -2738,12 +2760,13 @@ func CommitAssociationsImportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		association := database.Association{
-			Id:        data.AssociationId,
-			Name:      data.AssociationName,
-			Contact:   data.ContactName,
-			Phone:     data.ContactNumber,
-			Email:     data.ContactEmail,
-			Assignors: data.Assignors,
+			Id:               data.AssociationId,
+			Name:             data.AssociationName,
+			Contact:          data.ContactName,
+			Phone:            data.ContactNumber,
+			Email:            data.ContactEmail,
+			Assignors:        data.Assignors,
+			AssignorContacts: data.AssignorContacts,
 		}
 
 		err = ac.AddWithContext(r.Context(), association, tId)
@@ -6099,6 +6122,14 @@ func UpdateAssociation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if assocJson.AssignorContacts != nil {
+		assocJson.AssignorContacts, err = database.NormalizeAssignorContacts(assocJson.AssignorContacts)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
 	err = ac.UpdateWithContext(r.Context(), ac.ConvAssocJsonToAssoc(assocJson), tId)
 	if err != nil {
 		if writeConflict(w, err) {
@@ -8878,7 +8909,7 @@ func exportCents(value any) (string, error) {
 func dataExportHeader(name string) []string {
 	switch name {
 	case "associations":
-		return []string{"associationId", "associationName", "contactName", "contactNumber", "contactEmail", "assignors(comma-separated)"}
+		return []string{"associationId", "associationName", "contactName", "contactNumber", "contactEmail", "assignors(comma-separated)", "assignorContacts"}
 	case "officials":
 		return []string{"firstname", "lastname", "phone", "email", "address"}
 	case "sites":
@@ -8899,7 +8930,22 @@ func dataExportRow(name string, doc bson.M) ([]string, error) {
 	var row []string
 	switch name {
 	case "associations":
-		row = []string{get("id", "associationId"), get("name", "associationName"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail"), get("assignors")}
+		raw, err := bson.Marshal(doc)
+		if err != nil {
+			return nil, err
+		}
+		var association database.AssociationDoc
+		if err := bson.Unmarshal(raw, &association); err != nil {
+			return nil, err
+		}
+		association.Contact = get("contact", "contactName")
+		association.Phone = get("phone", "contactNumber")
+		entries := association.EffectiveAssignorContacts()
+		encoded, err := json.Marshal(entries)
+		if err != nil {
+			return nil, err
+		}
+		row = []string{get("id", "associationId"), get("name", "associationName"), association.Contact, association.Phone, get("email", "contactEmail"), database.AssignorContactNames(entries), string(encoded)}
 	case "officials":
 		row = []string{get("firstName"), get("lastName"), get("phone"), get("email"), get("address")}
 	case "sites":

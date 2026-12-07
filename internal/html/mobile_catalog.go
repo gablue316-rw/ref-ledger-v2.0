@@ -96,7 +96,7 @@ func MobileCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	choices := []mobileAssociationOption{}
 	for _, association := range associations {
-		choices = append(choices, mobileAssociationOption{ID: association.Id, Name: association.Name, Assignors: mobileUniqueNames(strings.Split(association.Assignors, ","))})
+		choices = append(choices, mobileAssociationOption{ID: association.Id, Name: association.Name, Assignors: mobileUniqueNames(strings.Split(database.AssignorContactNames(association.EffectiveAssignorContacts()), ","))})
 	}
 	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
 	names := []string{}
