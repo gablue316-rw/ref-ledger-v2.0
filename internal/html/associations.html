@@ -518,8 +518,8 @@ input:focus-visible {
                         <button class="btn slate full-width" id="forgetFileBtn">Forget Last File</button>
                     </div>
                     <p class="file-summary" id="fileName">No file selected.</p>
-                    <p class="csv-help">CSV columns: associationId,associationName,contactName,contactNumber,contactEmail,assignors(comma-separated),assignorContacts (optional JSON array). Quote multiple assignors,
-                        for example "Ann, Bob". Files must be no larger than 5 MB.</p>
+                    <p class="csv-help">CSV columns: associationId,associationName,contactName,contactNumber,contactEmail,assignorContacts. Enter assignor contacts as a quoted JSON array, or leave the cell blank for no assignors.
+                        Files must be no larger than 5 MB.</p>
                     <div class="buttons">
                         <button class="btn blue" id="previewBtn" disabled>Preview Associations</button>
                         <button class="btn red" id="clearImportBtn">Clear</button>
@@ -746,7 +746,7 @@ input:focus-visible {
         <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const fields = ['id', 'name', 'contact', 'phone', 'email', 'assignors'];
+const fields = ['id', 'name', 'contact', 'phone', 'email'];
 
 // Shared CSV contract: matches the Settings association export exactly.
 const associationCSVHeaders = [
@@ -755,7 +755,6 @@ const associationCSVHeaders = [
     'contactName',
     'contactNumber',
     'contactEmail',
-    'assignors(comma-separated)',
     'assignorContacts'
 ];
 
@@ -766,9 +765,9 @@ function associationCSVField(header) {
 }
 
 function associationCSVColumnMap(headers) {
-    // Legacy short headers remain readable, but all new exports use the shared contract.
     const mapped = headers.map(associationCSVField);
-    if (new Set(mapped).size !== mapped.length || fields.some(key => !mapped.includes(key))) {
+    if (mapped.length !== associationCSVHeaders.length || new Set(mapped).size !== mapped.length ||
+        [...fields, "assignorContacts"].some(key => !mapped.includes(key))) {
         throw new Error('CSV headers must include: ' + associationCSVHeaders.join(', '));
     }
     return mapped;
@@ -786,7 +785,7 @@ let associations = [],
     fileRevision = 0;
 
 function fieldControls(container, prefix) {
-    fields.slice(0, -1).forEach((key, i) => {
+    fields.forEach((key, i) => {
         const div = document.createElement('div');
         div.className = 'field';
         const label = document.createElement('label');
@@ -863,7 +862,7 @@ function normalize(a) {
 }
 
 function values(prefix) {
-    const record = Object.fromEntries(fields.slice(0, -1).map(k => [k, $(prefix + k).value.trim()]));
+    const record = Object.fromEntries(fields.map(k => [k, $(prefix + k).value.trim()]));
     record.assignorContacts = [...$(prefix + 'assignorContacts').children].map(row => {
         const [name, phone] = row.querySelectorAll('input');
         return {name: name.value.trim(), phone: phone.value.trim()};
@@ -939,7 +938,7 @@ function filtered() {
         return (!id || association.id.toLowerCase() === id) &&
             (!name || association.name.toLowerCase().includes(name)) &&
             (!contact || association.contact.toLowerCase().includes(contact)) &&
-            (!assignor || association.assignors.toLowerCase().includes(assignor));
+            (!assignor || association.assignorContacts.some(entry => entry.name.toLowerCase().includes(assignor)));
     });
 }
 
@@ -982,7 +981,7 @@ function render() {
             b.onclick = () => action === 'delete' ? confirmDelete([a]) : openEditor(a);
             cell(row, '').append(b);
         }
-        fields.slice(0, -1).forEach(key => cell(row, a[key]));
+        fields.forEach(key => cell(row, a[key]));
         const assignorCell = cell(row, '');
         if (a.assignorContacts.length) {
             const list = document.createElement('ul');
@@ -1080,7 +1079,7 @@ function openEditor(a) {
  editingVersion = a.version;
     if (busy) return;
     editingId = a.id;
-    fields.slice(0, -1).forEach(k => $('edit_' + k).value = a[k]);
+    fields.forEach(k => $('edit_' + k).value = a[k]);
     $('edit_assignorContacts').replaceChildren();
     a.assignorContacts.forEach(entry => appendAssignor($('edit_assignorContacts'), entry));
     $('editError').textContent = '';
@@ -1383,6 +1382,7 @@ function renderPreview() {
         cell(row, record.line);
         cell(row, status).className = record.error ? 'error' : '';
         fields.forEach(key => cell(row, record.a[key]));
+        cell(row, record.a.assignorContacts.map(entry => [entry.name, entry.phone].filter(Boolean).join(" · ")).join(", "));
         cell(row, record.error || (record.duplicate ?
             'Association ID already exists or is repeated in this file.' : ''));
         body.append(row);
@@ -1434,6 +1434,7 @@ $('previewBtn').onclick = async () => {
             else if (!association.id) error = 'Association ID is required.';
             else if (association.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(association
                     .email)) error = 'Invalid email.';
+            association.assignorContacts = [];
             const contacts = columns[header.indexOf('assignorContacts')]?.trim();
             if (!error && contacts) {
                 try {
@@ -1443,7 +1444,6 @@ $('previewBtn').onclick = async () => {
                         throw new Error();
                     }
                     association.assignorContacts = entries;
-                    association.assignors = entries.map(entry => entry.name.trim()).join(', ');
                 } catch {
                     error = 'Assignor contacts must be a JSON array of names and optional phone numbers.';
                 }

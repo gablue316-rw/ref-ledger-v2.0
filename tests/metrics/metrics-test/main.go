@@ -170,15 +170,9 @@ func (e *environment) generate(rng *rand.Rand, id int64, sport string, year int)
 	date := start.AddDate(0, 0, rng.Intn(days)).Format("1/2/2006")
 	clock := start.Add(time.Duration(rng.Intn(24*60)) * time.Minute).Format("3:04 PM")
 	association := e.associations[rng.Intn(len(e.associations))]
-	assignors := []string{}
-	for _, name := range strings.Split(association.Assignors, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			assignors = append(assignors, name)
-		}
-	}
 	assignor := "Unassigned"
-	if len(assignors) > 0 {
-		assignor = assignors[rng.Intn(len(assignors))]
+	if len(association.AssignorContacts) > 0 {
+		assignor = association.AssignorContacts[rng.Intn(len(association.AssignorContacts))].Name
 	}
 	assignments := make([]model.GameOfficialDoc, 0, 4)
 	for _, role := range e.roles.Roles {

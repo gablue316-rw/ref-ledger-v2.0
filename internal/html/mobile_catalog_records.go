@@ -57,7 +57,7 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 				}
 				records = append(records, map[string]interface{}{"id": id, "version": doc.Version, "firstName": doc.FirstName, "lastName": doc.LastName, "phone": doc.Phone, "email": doc.Email, "address": doc.Address})
 			case *database.AssociationDoc:
-				records = append(records, map[string]interface{}{"id": doc.Id, "version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "assignors": database.AssignorContactNames(doc.EffectiveAssignorContacts()), "assignorContacts": doc.EffectiveAssignorContacts()})
+				records = append(records, map[string]interface{}{"id": doc.Id, "version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "assignorContacts": doc.AssignorContacts})
 			case *database.SiteDoc:
 				records = append(records, map[string]interface{}{"version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "address": doc.Address, "street": doc.Street, "city": doc.City, "state": doc.State, "zip": doc.Zip})
 			}
@@ -116,7 +116,6 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 		City             *string                    `json:"city"`
 		State            *string                    `json:"state"`
 		Zip              *string                    `json:"zip"`
-		Assignors        string                     `json:"assignors"`
 		AssignorContacts []database.AssignorContact `json:"assignorContacts"`
 	}
 	if !mobileDecode(w, r, &input) {
@@ -175,21 +174,15 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 		}
 		update["name"] = strings.TrimSpace(input.Name)
 		update["contact"] = strings.TrimSpace(input.Contact)
-		entries := input.AssignorContacts
-		if entries == nil {
-			var previous database.AssociationDoc
-			if err := bson.Unmarshal(raw, &previous); err != nil {
-				http.Error(w, "Unable to read record", http.StatusInternalServerError)
-				return
-			}
-			entries = database.AssignorContactsFromNames(input.Assignors, "", "", previous.EffectiveAssignorContacts())
+		if input.AssignorContacts == nil {
+			http.Error(w, "Assignor contacts must be an array", http.StatusBadRequest)
+			return
 		}
-		entries, validationErr := database.NormalizeAssignorContacts(entries)
+		entries, validationErr := database.NormalizeAssignorContacts(input.AssignorContacts)
 		if validationErr != nil {
 			http.Error(w, validationErr.Error(), http.StatusBadRequest)
 			return
 		}
-		update["assignors"] = database.AssignorContactNames(entries)
 		update["assignorContacts"] = entries
 	case "site":
 		if input.Name != id {
