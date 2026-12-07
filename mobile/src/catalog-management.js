@@ -5,7 +5,7 @@ import {responseError} from './game-data.js';
 const definitions={
  official:{title:'Official',fields:[['firstName','First name',true],['lastName','Last name',true],['phone','Phone'],['email','Email'],['address','Address']],identity:['firstName','lastName']},
  association:{title:'Association',fields:[['id','Association ID',true],['name','Association name'],['contact','Contact name'],['phone','Phone'],['email','Email'],['assignors','Assignors (comma-separated)']],identity:['id']},
- site:{title:'Site',fields:[['name','Site name',true],['contact','Contact name'],['phone','Phone'],['email','Email']],identity:['name']}
+ site:{title:'Site',fields:[['name','Site name',true],['contact','Contact name'],['phone','Phone'],['email','Email'],['address','Address']],identity:['name']}
 };
 const element=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const name=(type,item)=>type==='official'?`${item.firstName} ${item.lastName}`.trim():item.name||item.id;
@@ -97,6 +97,7 @@ export function createCatalogManagement(type,root,onChanged,send=request){
   for(const [key,labelText,required] of definition.fields){
    const label=element('label',labelText),input=element('input');input.name=key;input.type=key==='email'?'email':key==='phone'?'tel':'text';
    input.required=!!required;input.readOnly=!!record&&definition.identity.includes(key);input.value=record?.[key]??prefill[key]??'';
+   if(type==='site'&&key==='address')input.maxLength=250;
    label.append(input);form.append(label);
   }
   const error=element('p');error.className='catalog-error';error.setAttribute('role','alert');

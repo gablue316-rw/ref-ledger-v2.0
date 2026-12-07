@@ -1,7 +1,8 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {summarize,dashboardURL} from './data.js';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {summarize,dashboardURL,googleMapsSearchURL} from './data.js';
 test('summary uses net TotalEarnings and counts multiple games',()=>assert.deepEqual(summarize([{NumOfGames:2,TotalEarnings:'$125.50',GameFee:'$150.00'},{NumOfGames:1,TotalEarnings:'$75.00'}]),{assignments:2,games:3,earnings:200.5}));
 test('dashboard query excludes client account identifiers',()=>{const u=new URL(dashboardURL('https://example.com',{status:'Pending',tenantId:'other',association:'A&B'}));assert.equal(u.searchParams.get('association'),'A&B');assert.equal(u.searchParams.has('tenantId'),false);});
 test('dashboard query repeats multi-select values for server-side OR filtering',()=>{const u=new URL(dashboardURL('https://example.com',{status:['Pending','Completed'],sport:['Softball','Baseball']}));assert.deepEqual(u.searchParams.getAll('status'),['Pending','Completed']);assert.deepEqual(u.searchParams.getAll('sport'),['Softball','Baseball']);});
+test('Google Maps links search the safely encoded non-empty address',()=>{const url=new URL(googleMapsSearchURL('  564 W Crogan St NW, Lawrenceville, GA 30046  '));assert.equal(url.origin,'https://www.google.com');assert.equal(url.pathname,'/maps/search/');assert.equal(url.searchParams.get('api'),'1');assert.equal(url.searchParams.get('query'),'564 W Crogan St NW, Lawrenceville, GA 30046');assert.equal(googleMapsSearchURL('  '),'');});
 test('reject insecure API origin',()=>assert.throws(()=>dashboardURL('http://example.com',{})));
 
 import {normalizeTokens} from './data.js';
