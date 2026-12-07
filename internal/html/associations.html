@@ -316,6 +316,16 @@ input:focus-visible {
     }
 }
 
+.assignor-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.assignor-list li + li {
+    margin-top: .35rem;
+}
+
 /* Payments-style CSV import panel. */
 .import-card {
     padding: 0;
@@ -800,7 +810,13 @@ function fieldControls(container, prefix) {
     add.className = 'btn';
     add.textContent = 'Add assignor';
     add.onclick = () => appendAssignor(list).focus();
-    group.append(legend, list, add);
+    group.append(legend);
+    if (prefix === 'edit_') {
+        const help = document.createElement('p');
+        help.textContent = 'Clear a phone field to remove just the number. Removing or renaming an assignor leaves existing game assignments as saved.';
+        group.append(help);
+    }
+    group.append(list, add);
     $(container).append(group);
 }
 
@@ -966,7 +982,22 @@ function render() {
             b.onclick = () => action === 'delete' ? confirmDelete([a]) : openEditor(a);
             cell(row, '').append(b);
         }
-        fields.forEach(k => cell(row, a[k]));
+        fields.slice(0, -1).forEach(key => cell(row, a[key]));
+        const assignorCell = cell(row, '');
+        if (a.assignorContacts.length) {
+            const list = document.createElement('ul');
+            list.className = 'assignor-list';
+            for (const assignor of a.assignorContacts) {
+                const item = document.createElement('li');
+                item.textContent = assignor.phone
+                    ? `${assignor.name} · ${assignor.phone}`
+                    : `${assignor.name} · No phone`;
+                list.append(item);
+            }
+            assignorCell.append(list);
+        } else {
+            assignorCell.textContent = 'No assignors';
+        }
         $('registryBody').append(row);
     }
     if (!visible.length) {
