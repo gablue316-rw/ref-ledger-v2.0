@@ -770,12 +770,12 @@ func main() {
 				email := RandomEmail()
 				contact := ExtractUsernameFromEmail(email)
 				association := database.Association{
-					Id:        AssociationID(assoc.Name),
-					Name:      assoc.Name,
-					Contact:   contact,
-					Phone:     "",
-					Email:     email,
-					Assignors: contact,
+					Id:               AssociationID(assoc.Name),
+					Name:             assoc.Name,
+					Contact:          contact,
+					Phone:            "",
+					Email:            email,
+					AssignorContacts: []database.AssignorContact{{Name: contact}},
 				}
 				fmt.Println("Association Worker received job for tenant:", job.TenantID)
 				if err := ac.Add(association, job.TenantID); err != nil {

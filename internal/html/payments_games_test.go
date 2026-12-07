@@ -27,7 +27,7 @@ func TestCompletedGamesDashboardQuery(t *testing.T) {
 		mt.AddMockResponses(
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".games", mtest.FirstBatch, game),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".associations", mtest.FirstBatch, bson.D{
-				{Key: "id", Value: "A"}, {Key: "assignors", Value: "Jane Smith"}, {Key: "contact", Value: " jane smith "}, {Key: "phone", Value: "770-555-0100"},
+				{Key: "id", Value: "A"}, {Key: "assignorContacts", Value: bson.A{bson.M{"name": "Jane Smith", "phone": "770-555-0100"}}},
 			}),
 		)
 		w := httptest.NewRecorder()
@@ -67,7 +67,7 @@ func TestCompletedGamesDashboardQuery(t *testing.T) {
 }
 
 func TestDashboardAssignorContactMatchesNamedContact(t *testing.T) {
-	contact := dashboardAssignorContact{database.AssociationDoc{Contact: "Jane Smith", Phone: "770-555-0100", Assignors: "Jane Smith"}}
+	contact := dashboardAssignorContact{AssignorContacts: []database.AssignorContact{{Name: "Jane Smith", Phone: "770-555-0100"}}}
 	for _, name := range []string{"", "Unassigned", "John Smith"} {
 		if phone := contact.phoneFor(name); phone != "" {
 			t.Errorf("assignor %q received a phone number", name)

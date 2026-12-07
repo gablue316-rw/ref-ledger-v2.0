@@ -422,7 +422,7 @@ tr:nth-child(even) {
             </ol>
 
             <div class="template-format">
-                <code>associationId,associationName,contactName,contactNumber,contactEmail,assignors(comma-separated),assignorContacts</code> (assignorContacts is optional)
+                <code>associationId,associationName,contactName,contactNumber,contactEmail,assignorContacts</code> (leave the assignorContacts cell blank for no assignors)
             </div>
         </div>
 
@@ -1004,7 +1004,7 @@ function displayPreview(result) {
 
         appendCell(
             tableRow,
-            getValue(data, "assignors", "Assignors")
+            (data.assignorContacts ?? []).map(entry => [entry.name, entry.phone].filter(Boolean).join(" · ")).join(", ")
         );        
         
         const errorCell =
