@@ -2308,13 +2308,17 @@ func (ac *AssociationCollection) GetAssociationIds(tenantId string) ([]Associati
 
 // Site Colleciton, Documents and API Code
 type SiteJson struct {
-	Version  string `bson:"-" json:"version"`
-	Name     string `json:"name"`
-	Contact  string `json:"contact"`
-	Phone    string `json:"phone"`
-	Email    string `json:"email"`
-	Address  string `json:"address"`
-	TenantId string `json:"-"`
+	Version  string  `bson:"-" json:"version"`
+	Name     string  `json:"name"`
+	Contact  string  `json:"contact"`
+	Phone    string  `json:"phone"`
+	Email    string  `json:"email"`
+	Address  string  `json:"address"`
+	Street   *string `json:"street"`
+	City     *string `json:"city"`
+	State    *string `json:"state"`
+	Zip      *string `json:"zip"`
+	TenantId string  `json:"-"`
 }
 
 type SiteDoc struct {
@@ -2324,16 +2328,28 @@ type SiteDoc struct {
 	Phone    string `bson:"phone,omitempty"`
 	Email    string `bson:"email,omitempty"`
 	Address  string `bson:"address,omitempty"`
+	Street   string `bson:"street,omitempty"`
+	City     string `bson:"city,omitempty"`
+	State    string `bson:"state,omitempty"`
+	Zip      string `bson:"zip,omitempty"`
 	TenantId string `bson:"tenantId"`
 }
 
 type Site struct {
-	Version string `bson:"-" json:"version"`
-	Name    string
-	Contact string
-	Phone   string
-	Email   string
-	Address string
+	Version       string `bson:"-" json:"version"`
+	Name          string
+	Contact       string
+	Phone         string
+	Email         string
+	Address       string
+	Street        string
+	City          string
+	State         string
+	Zip           string
+	StreetPresent bool `bson:"-" json:"-"`
+	CityPresent   bool `bson:"-" json:"-"`
+	StatePresent  bool `bson:"-" json:"-"`
+	ZipPresent    bool `bson:"-" json:"-"`
 }
 
 type SiteCollection struct {
@@ -2344,13 +2360,28 @@ type SiteCollection struct {
 
 func (sc *SiteCollection) ConvJsonToSite(aj SiteJson) Site {
 	return Site{
-		Version: aj.Version,
-		Name:    aj.Name,
-		Contact: aj.Contact,
-		Phone:   aj.Phone,
-		Email:   aj.Email,
-		Address: aj.Address,
+		Version:       aj.Version,
+		Name:          aj.Name,
+		Contact:       aj.Contact,
+		Phone:         aj.Phone,
+		Email:         aj.Email,
+		Address:       aj.Address,
+		Street:        optionalSiteField(aj.Street),
+		City:          optionalSiteField(aj.City),
+		State:         optionalSiteField(aj.State),
+		Zip:           optionalSiteField(aj.Zip),
+		StreetPresent: aj.Street != nil,
+		CityPresent:   aj.City != nil,
+		StatePresent:  aj.State != nil,
+		ZipPresent:    aj.Zip != nil,
 	}
+}
+
+func optionalSiteField(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func (sc *SiteCollection) convSiteToDoc(site Site) SiteDoc {
@@ -2361,6 +2392,10 @@ func (sc *SiteCollection) convSiteToDoc(site Site) SiteDoc {
 		Phone:   site.Phone,
 		Email:   site.Email,
 		Address: site.Address,
+		Street:  site.Street,
+		City:    site.City,
+		State:   site.State,
+		Zip:     site.Zip,
 	}
 }
 
@@ -2372,6 +2407,10 @@ func (sc *SiteCollection) convDocToSite(doc SiteDoc) Site {
 		Phone:   doc.Phone,
 		Email:   doc.Email,
 		Address: doc.Address,
+		Street:  doc.Street,
+		City:    doc.City,
+		State:   doc.State,
+		Zip:     doc.Zip,
 	}
 }
 
@@ -2451,8 +2490,15 @@ func (sc *SiteCollection) AddWithContext(parentCtx context.Context, site Site, t
 	site.Phone = strings.TrimSpace(site.Phone)
 	site.Email = strings.TrimSpace(site.Email)
 	site.Address = strings.TrimSpace(site.Address)
+	site.Street = strings.TrimSpace(site.Street)
+	site.City = strings.TrimSpace(site.City)
+	site.State = strings.TrimSpace(site.State)
+	site.Zip = strings.TrimSpace(site.Zip)
 	if len(site.Address) > 250 {
 		return fmt.Errorf("site address cannot exceed 250 characters")
+	}
+	if len(site.Street) > 250 || len(site.City) > 100 || len(site.State) > 50 || len(site.Zip) > 20 {
+		return fmt.Errorf("site address fields exceed their maximum length")
 	}
 	if site.Email != "" && !validEmail(site.Email) {
 		return fmt.Errorf("site email address is invalid")
@@ -2676,9 +2722,15 @@ func (sc *SiteCollection) UpdateWithContext(parentCtx context.Context, site Site
 	if site.Version == "" {
 		return ErrConflict
 	}
-	site.Address = strings.TrimSpace(site.Address)
-	if len(site.Address) > 250 {
+	site.Street = strings.TrimSpace(site.Street)
+	site.City = strings.TrimSpace(site.City)
+	site.State = strings.TrimSpace(site.State)
+	site.Zip = strings.TrimSpace(site.Zip)
+	if len(strings.TrimSpace(site.Address)) > 250 {
 		return fmt.Errorf("site address cannot exceed 250 characters")
+	}
+	if len(site.Street) > 250 || len(site.City) > 100 || len(site.State) > 50 || len(site.Zip) > 20 {
+		return fmt.Errorf("site address fields exceed their maximum length")
 	}
 
 	var filter bson.M
@@ -2689,11 +2741,35 @@ func (sc *SiteCollection) UpdateWithContext(parentCtx context.Context, site Site
 		"tenantId": tenantId,
 	}
 
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+	var existing SiteDoc
+	if err := sc.Coll.FindOne(ctx, filter).Decode(&existing); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return ErrConflict
+		}
+		return fmt.Errorf("failed to load site before update: %w", err)
+	}
+	if strings.TrimSpace(site.Address) == "" {
+		site.Address = existing.Address
+	} else {
+		site.Address = strings.TrimSpace(site.Address)
+	}
+	if !site.StreetPresent && site.Street == "" {
+		site.Street = existing.Street
+	}
+	if !site.CityPresent && site.City == "" {
+		site.City = existing.City
+	}
+	if !site.StatePresent && site.State == "" {
+		site.State = existing.State
+	}
+	if !site.ZipPresent && site.Zip == "" {
+		site.Zip = existing.Zip
+	}
 	doc = sc.convSiteToDoc(site)
 	doc.TenantId = tenantId
 
-	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
-	defer cancel()
 	conditional, conflictErr := ConditionalFilter(ctx, sc.Coll, filter, site.Version)
 	if conflictErr != nil {
 		return conflictErr

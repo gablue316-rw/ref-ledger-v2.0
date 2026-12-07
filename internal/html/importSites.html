@@ -422,8 +422,11 @@ tr:nth-child(even) {
             </ol>
 
             <div class="template-format">
-                <code>siteName,address,contactName,contactNumber,contactEmail</code>
+                <code>sitename,street,city,state,zip,contactname,contactnumber,contactemail</code>
             </div>
+            <p class="description">
+                Addresses are optional. Four-column files without an address and older five-column files with one free-form address are also accepted. Legacy addresses are never split; exports place a legacy address in Street when no structured Street exists.
+            </p>
         </div>
 
         <div class="button-row">
@@ -527,7 +530,10 @@ tr:nth-child(even) {
                         <th>CSV Row</th>
                         <th>Status</th>
                         <th>Site Name</th>
-                        <th>Address</th>
+                        <th>Street / legacy address</th>
+                        <th>City</th>
+                        <th>State</th>
+                        <th>ZIP</th>
                         <th>Contact Name</th>
                         <th>Contact Number</th>
                         <th>Contact Email</th>
@@ -983,7 +989,22 @@ function displayPreview(result) {
 
         appendCell(
             tableRow,
-            getValue(data, "address", "Address")
+            getValue(data, "street", "Street") || getValue(data, "address", "Address")
+        );
+
+        appendCell(
+            tableRow,
+            getValue(data, "city", "City")
+        );
+
+        appendCell(
+            tableRow,
+            getValue(data, "state", "State")
+        );
+
+        appendCell(
+            tableRow,
+            getValue(data, "zip", "Zip")
         );
 
         appendCell(

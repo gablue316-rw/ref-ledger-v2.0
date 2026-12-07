@@ -59,7 +59,7 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			case *database.AssociationDoc:
 				records = append(records, map[string]interface{}{"id": doc.Id, "version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "assignors": doc.Assignors})
 			case *database.SiteDoc:
-				records = append(records, map[string]interface{}{"version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "address": doc.Address})
+				records = append(records, map[string]interface{}{"version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "address": doc.Address, "street": doc.Street, "city": doc.City, "state": doc.State, "zip": doc.Zip})
 			}
 		}
 		if err := cursor.Err(); err != nil {
@@ -103,16 +103,20 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Version   string `json:"version"`
-		FirstName string `json:"firstName"`
-		LastName  string `json:"lastName"`
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		Contact   string `json:"contact"`
-		Phone     string `json:"phone"`
-		Email     string `json:"email"`
-		Address   string `json:"address"`
-		Assignors string `json:"assignors"`
+		Version   string  `json:"version"`
+		FirstName string  `json:"firstName"`
+		LastName  string  `json:"lastName"`
+		ID        string  `json:"id"`
+		Name      string  `json:"name"`
+		Contact   string  `json:"contact"`
+		Phone     string  `json:"phone"`
+		Email     string  `json:"email"`
+		Address   string  `json:"address"`
+		Street    *string `json:"street"`
+		City      *string `json:"city"`
+		State     *string `json:"state"`
+		Zip       *string `json:"zip"`
+		Assignors string  `json:"assignors"`
 	}
 	if !mobileDecode(w, r, &input) {
 		return
@@ -180,8 +184,29 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Site address cannot exceed 250 characters", http.StatusBadRequest)
 			return
 		}
+		if input.Street != nil && len(strings.TrimSpace(*input.Street)) > 250 ||
+			input.City != nil && len(strings.TrimSpace(*input.City)) > 100 ||
+			input.State != nil && len(strings.TrimSpace(*input.State)) > 50 ||
+			input.Zip != nil && len(strings.TrimSpace(*input.Zip)) > 20 {
+			http.Error(w, "Site address fields exceed their maximum length", http.StatusBadRequest)
+			return
+		}
 		update["contact"] = strings.TrimSpace(input.Contact)
-		update["address"] = strings.TrimSpace(input.Address)
+		if strings.TrimSpace(input.Address) != "" {
+			update["address"] = strings.TrimSpace(input.Address)
+		}
+		if input.Street != nil {
+			update["street"] = strings.TrimSpace(*input.Street)
+		}
+		if input.City != nil {
+			update["city"] = strings.TrimSpace(*input.City)
+		}
+		if input.State != nil {
+			update["state"] = strings.TrimSpace(*input.State)
+		}
+		if input.Zip != nil {
+			update["zip"] = strings.TrimSpace(*input.Zip)
+		}
 	}
 	trace := database.NewWriteTrace(r.Context(), collection+".update", collection, tenant, "", "", nil)
 	result, err := coll.UpdateOne(r.Context(), database.SnapshotFilter(raw), bson.M{"$set": update})

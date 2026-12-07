@@ -472,7 +472,7 @@ input:focus-visible {
                     Export Sites
                 </h2>
                 <p class="help">
-                    Export all sites to a CSV file, including address and contact details.
+                    Export all sites to a CSV file, including separate address and contact fields. A legacy address is exported in the Street column when Street is empty.
                 </p>
                 <div class="field">
                     <label for="exportPrefix">
@@ -527,7 +527,7 @@ input:focus-visible {
                         No file selected.
                     </p>
                     <p class="csv-help">
-                        CSV columns: sitename,address,contactname,contactnumber,contactemail. Older files without address are also supported. Files must be no larger than 5 MB.
+                        CSV columns: sitename,street,city,state,zip,contactname,contactnumber,contactemail. Older four-column files without an address and five-column files with a legacy address are also supported. Legacy addresses are never split; on export, a legacy address is written in Street when no structured Street exists. Files must be no larger than 5 MB.
                     </p>
                     <div class="buttons">
                         <button class="btn blue" disabled="" id="previewBtn">
@@ -585,7 +585,16 @@ input:focus-visible {
                                             Site Name
                                         </th>
                                         <th>
-                                            Address
+                                            Street / legacy address
+                                        </th>
+                                        <th>
+                                            City
+                                        </th>
+                                        <th>
+                                            State
+                                        </th>
+                                        <th>
+                                            ZIP
                                         </th>
                                         <th>
                                             Contact Name
@@ -661,9 +670,33 @@ input:focus-visible {
                         Find a Site
                     </h2>
                     <p class="help">
-                        Search by all or part of a site name, contact name, contact number, or contact email.
+                    Search by any combination of site, address, and contact fields.
                     </p>
                     <form id="findForm">
+                        <div class="field">
+                            <label for="findStreet">
+                                Street
+                            </label>
+                            <input id="findStreet" type="text"/>
+                        </div>
+                        <div class="field">
+                            <label for="findCity">
+                                City
+                            </label>
+                            <input id="findCity" type="text"/>
+                        </div>
+                        <div class="field">
+                            <label for="findState">
+                                State
+                            </label>
+                            <input id="findState" type="text"/>
+                        </div>
+                        <div class="field">
+                            <label for="findZip">
+                                ZIP
+                            </label>
+                            <input id="findZip" type="text"/>
+                        </div>
                         <div class="field">
                             <label for="findName">
                                 Site Name
@@ -745,7 +778,16 @@ input:focus-visible {
                                     Site Name
                                 </th>
                                 <th>
-                                    Address
+                                    Street / legacy address
+                                </th>
+                                <th>
+                                    City
+                                </th>
+                                <th>
+                                    State
+                                </th>
+                                <th>
+                                    ZIP
                                 </th>
                                 <th>
                                     Contact Name
@@ -806,12 +848,15 @@ input:focus-visible {
         <script>
             'use strict';
 const $ = id => document.getElementById(id);
-const fields = ['name', 'address', 'contact', 'phone', 'email'];
+const fields = ['name', 'street', 'city', 'state', 'zip', 'contact', 'phone', 'email'];
 
 // Shared CSV contract: matches the Settings site export exactly.
 const siteCSVHeaders = [
     'sitename',
-    'address',
+    'street',
+    'city',
+    'state',
+    'zip',
     'contactname',
     'contactnumber',
     'contactemail'
@@ -821,8 +866,14 @@ function siteCSVField(header) {
     const name = header.trim().toLowerCase();
     const aliases = {
         sitename: 'name',
-        siteaddress: 'address',
-        address: 'address',
+        sitestreet: 'street',
+        street: 'street',
+        city: 'city',
+        state: 'state',
+        zip: 'zip',
+        zipcode: 'zip',
+        siteaddress: 'legacyAddress',
+        address: 'legacyAddress',
         contactname: 'contact',
         contactnumber: 'phone',
         contactemail: 'email'
@@ -831,17 +882,19 @@ function siteCSVField(header) {
 }
 
 function siteCSVColumnMap(headers) {
-    // Legacy short headers remain readable, but all new exports use the shared contract.
     const mapped = headers.map(siteCSVField);
-    const hasLegacyFields = ['name', 'contact', 'phone', 'email'].every(key => mapped.includes(key));
-    if (new Set(mapped).size !== mapped.length || !hasLegacyFields ||
-        (mapped.length !== 4 && (mapped.length !== 5 || !mapped.includes('address')))) {
+    const hasContactFields = ['name', 'contact', 'phone', 'email'].every(key => mapped.includes(key));
+    const legacy = mapped.length === 4 && hasContactFields ||
+        mapped.length === 5 && hasContactFields && mapped.includes('legacyAddress');
+    const structured = mapped.length === 8 &&
+        ['name', 'street', 'city', 'state', 'zip', 'contact', 'phone', 'email'].every(key => mapped.includes(key));
+    if (new Set(mapped).size !== mapped.length || (!legacy && !structured)) {
         throw new Error('CSV headers must include: ' + siteCSVHeaders.join(', '));
     }
     return mapped;
 }
 
-const labels = ['Site Name', 'Address', 'Contact Name', 'Contact Number', 'Contact Email'];
+const labels = ['Site Name', 'Street / legacy address', 'City', 'State', 'ZIP', 'Contact Name', 'Contact Number', 'Contact Email'];
 
 let sites = [],
     visible = [],
@@ -862,7 +915,10 @@ function fieldControls(container, prefix) {
         input.id = prefix + key;
         input.type = key === 'email' ? 'email' : 'text';
         input.required = key === 'name';
-        if (key === 'address') input.maxLength = 250;
+        if (key === 'street') input.maxLength = 250;
+        if (key === 'city') input.maxLength = 100;
+        if (key === 'state') input.maxLength = 50;
+        if (key === 'zip') input.maxLength = 20;
         if (prefix === 'edit_' && key === 'name') input.readOnly = true;
         div.append(label, input);
         $(container).append(div);
@@ -877,7 +933,7 @@ function message(text, error = false) {
 }
 
 function normalize(a) {
-    return Object.assign({version: a.version || a.Version || ""}, Object.fromEntries(fields.map(k => [k, String(a[k] ?? a[k[0].toUpperCase() + k.slice(
+    return Object.assign({version: a.version || a.Version || ""}, Object.fromEntries([...fields, 'address'].map(k => [k, String(a[k] ?? a[k[0].toUpperCase() + k.slice(
         1)] ?? '')])));
 }
 
@@ -956,12 +1012,20 @@ function filtered() {
     const contact = $('findContact').value.trim().toLowerCase();
     const phone = $('findPhone').value.trim().toLowerCase();
     const email = $('findEmail').value.trim().toLowerCase();
+    const street = $('findStreet').value.trim().toLowerCase();
+    const city = $('findCity').value.trim().toLowerCase();
+    const state = $('findState').value.trim().toLowerCase();
+    const zip = $('findZip').value.trim().toLowerCase();
 
     return sites.filter(site => {
         return (!name || site.name.toLowerCase().includes(name)) &&
             (!contact || site.contact.toLowerCase().includes(contact)) &&
             (!phone || site.phone.toLowerCase().includes(phone)) &&
-            (!email || site.email.toLowerCase().includes(email));
+            (!email || site.email.toLowerCase().includes(email)) &&
+            (!street || (site.street || site.address).toLowerCase().includes(street)) &&
+            (!city || site.city.toLowerCase().includes(city)) &&
+            (!state || site.state.toLowerCase().includes(state)) &&
+            (!zip || site.zip.toLowerCase().includes(zip));
     });
 }
 
@@ -1004,13 +1068,13 @@ function render() {
             b.onclick = () => action === 'delete' ? confirmDelete([a]) : openEditor(a);
             cell(row, '').append(b);
         }
-        fields.forEach(k => cell(row, a[k]));
+        fields.forEach(k => cell(row, k === 'street' ? (a.street || a.address) : a[k]));
         $('registryBody').append(row);
     }
     if (!visible.length) {
         const row = document.createElement('tr');
         const td = cell(row, 'No sites found.');
-        td.colSpan = 8;
+        td.colSpan = fields.length + 3;
         $('registryBody').append(row);
     }
     $('registryCount').textContent = visible.length + ' of ' + sites.length +
@@ -1192,8 +1256,9 @@ $('exportBtn').onclick = async () => {
         const all = await getSites();
         const prefix = ($('exportPrefix').value.trim() || 'sites').replace(
             /[^a-zA-Z0-9_-]/g, '_');
+        const exportFields = ['name', 'street', 'city', 'state', 'zip', 'contact', 'phone', 'email'];
         download(prefix + '_' + new Date().toISOString().slice(0, 10) + '.csv', [siteCSVHeaders.join(
-            ','), ...all.map(a => fields.map(k => csvValue(a[k])).join(','))].join('\r\n'));
+            ','), ...all.map(a => exportFields.map(k => csvValue(k === 'street' ? (a.street || a.address) : a[k])).join(','))].join('\r\n'));
         $('exportStatus').textContent = all.length + ' sites exported.';
     } catch (e) {
         $('exportStatus').textContent = e.message;
@@ -1387,7 +1452,7 @@ function renderPreview() {
             'Valid');
         cell(row, record.line);
         cell(row, status).className = record.error ? 'error' : '';
-        fields.forEach(key => cell(row, record.a[key]));
+        fields.forEach(key => cell(row, key === 'street' ? (record.a.street || record.a.address) : record.a[key]));
         cell(row, record.error || (record.duplicate ?
             'Site Name already exists or is repeated in this file.' : ''));
         body.append(row);
@@ -1431,11 +1496,18 @@ $('previewBtn').onclick = async () => {
         const header = siteCSVColumnMap(rows.shift());
         const seen = new Set(existing.map(site => site.name));
         preview = rows.map((columns, index) => {
-            const site = Object.fromEntries(fields.map(key => [key, (columns[header.indexOf(key)] ?? '').trim()]));
+            const site = Object.fromEntries([...fields, 'address'].map(key => {
+                const column = key === 'address' ? header.indexOf('legacyAddress') : header.indexOf(key);
+                return [key, column < 0 ? '' : (columns[column] ?? '').trim()];
+            }));
             let error = '';
             if (columns.length !== header.length) error =
                 'Column count does not match header.';
             else if (!site.name) error = 'Site Name is required.';
+            else if (site.street.length > 250 || site.address.length > 250) error =
+                'Street or legacy address cannot exceed 250 characters.';
+            else if (site.city.length > 100 || site.state.length > 50 || site.zip.length > 20) error =
+                'City, state, or ZIP exceeds its maximum length.';
             else if (site.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site
                     .email)) error = 'Invalid email.';
             const duplicate = !!site.name && seen.has(site.name);
