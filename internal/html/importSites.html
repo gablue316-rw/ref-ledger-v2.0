@@ -422,7 +422,7 @@ tr:nth-child(even) {
             </ol>
 
             <div class="template-format">
-                <code>siteName,contactName,contactNumber,contactEmail</code>
+                <code>siteName,address,contactName,contactNumber,contactEmail</code>
             </div>
         </div>
 
@@ -527,6 +527,7 @@ tr:nth-child(even) {
                         <th>CSV Row</th>
                         <th>Status</th>
                         <th>Site Name</th>
+                        <th>Address</th>
                         <th>Contact Name</th>
                         <th>Contact Number</th>
                         <th>Contact Email</th>
@@ -978,6 +979,11 @@ function displayPreview(result) {
         appendCell(
             tableRow,
             getValue(data, "siteName", "SiteName")
+        );
+
+        appendCell(
+            tableRow,
+            getValue(data, "address", "Address")
         );
 
         appendCell(

@@ -2579,7 +2579,24 @@ function renderGameDirectory() {
         const columns = ['association', 'gameId', 'date', 'taxYear', 'time', 'sport', 'level', 'site',
             'field', 'numOfGames', 'gameFee', 'status', 'home', 'visitor', 'assignor', 'notes'
         ];
-        columns.forEach(key => cell(row, gameValue(game, key)));
+        columns.forEach(key => {
+            if (key !== 'site') {
+                cell(row, gameValue(game, key));
+                return;
+            }
+            const siteCell = cell(row, '');
+            const siteAddress = String(gameValue(game, 'siteAddress') ?? '').trim();
+            if (!siteAddress) {
+                siteCell.textContent = String(gameValue(game, key) ?? '');
+                return;
+            }
+            const link = document.createElement('a');
+            link.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(siteAddress);
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = String(gameValue(game, key) ?? '');
+            siteCell.append(link);
+        });
         const assignments = gameValue(game, 'officials');
         cell(row, Array.isArray(assignments) ? assignments.map(item => {
             return String(gameValue(item, 'title')) + ': ' + String(gameValue(item, 'name'));

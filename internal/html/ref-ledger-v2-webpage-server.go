@@ -1009,6 +1009,7 @@ func DownloadSitesTemplateHandler(w http.ResponseWriter, r *http.Request) {
 
 	headers := []string{
 		"siteName",
+		"address",
 		"contactName",
 		"contactNumber",
 		"contactEmail",
@@ -1034,6 +1035,7 @@ func DownloadSitesTemplateHandler(w http.ResponseWriter, r *http.Request) {
 	*/
 	exampleRow := []string{
 		"Al Bishop Softball Complex",
+		"123 Example St, Atlanta, GA 30301",
 		"John Smith",
 		"404-555-1212",
 		"john.smith@example.com",
@@ -1208,6 +1210,7 @@ type AssociationsCommitResponse struct {
 type SiteImportData struct {
 	SiteId        string `json:"siteId" bson:"siteId"`
 	SiteName      string `json:"siteName" bson:"siteName"`
+	Address       string `json:"address" bson:"address"`
 	ContactName   string `json:"contactName" bson:"contactName"`
 	ContactNumber string `json:"contactNumber" bson:"contactNumber"`
 	ContactEmail  string `json:"contactEmail" bson:"contactEmail"`
@@ -1365,23 +1368,33 @@ func validateAssociationsCSVHeader(header []string) error {
 }
 
 func validateSitesCSVHeader(header []string) error {
-
-	expected := []string{
+	expected := [][]string{{
 		"sitename",
 		"contactname",
 		"contactnumber",
 		"contactemail",
-	}
+	}, {
+		"sitename",
+		"address",
+		"contactname",
+		"contactnumber",
+		"contactemail",
+	}}
 
-	if len(header) != len(expected) {
-		return fmt.Errorf("invalid CSV header: expected %d columns but found %d",
-			len(expected),
-			len(header))
+	var expectedHeader []string
+	for _, candidate := range expected {
+		if len(header) == len(candidate) {
+			expectedHeader = candidate
+			break
+		}
+	}
+	if expectedHeader == nil {
+		return fmt.Errorf("invalid CSV header: expected 4 or 5 columns but found %d", len(header))
 	}
 
 	for i := range header {
 		actualName := normalizeHeaderName(header[i])
-		expectedName := normalizeHeaderName(expected[i])
+		expectedName := normalizeHeaderName(expectedHeader[i])
 		if actualName != expectedName {
 			return fmt.Errorf(
 				"invalid CSV header in column %d: expected %q but found %q",
@@ -2120,32 +2133,45 @@ func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
 		Errors:    make([]string, 0),
 	}
 
-	if len(record) != 4 {
+	if len(record) != 4 && len(record) != 5 {
 		row.Errors = append(
 			row.Errors,
-			fmt.Sprintf(
-				"Expected 4 columns but found %d",
-				len(record),
-			),
+			fmt.Sprintf("Expected 4 or 5 columns but found %d", len(record)),
 		)
 
 		/* Still copy any available values so the user can see what was read from the CSV. */
 
-		row.Data = SiteImportData{
-			SiteName:      csvColumn(record, 0),
-			ContactName:   csvColumn(record, 1),
-			ContactNumber: csvColumn(record, 2),
-			ContactEmail:  csvColumn(record, 3),
+		row.Data.SiteName = csvColumn(record, 0)
+		if len(record) == 5 {
+			row.Data.Address = csvColumn(record, 1)
+			row.Data.ContactName = csvColumn(record, 2)
+			row.Data.ContactNumber = csvColumn(record, 3)
+			row.Data.ContactEmail = csvColumn(record, 4)
+		} else {
+			row.Data.ContactName = csvColumn(record, 1)
+			row.Data.ContactNumber = csvColumn(record, 2)
+			row.Data.ContactEmail = csvColumn(record, 3)
 		}
 		return row
 	}
 
-	row.Data = SiteImportData{
-		SiteName:      strings.TrimSpace(record[0]),
-		ContactName:   strings.TrimSpace(record[1]),
-		ContactNumber: strings.TrimSpace(record[2]),
-		ContactEmail:  strings.TrimSpace(record[3]),
+	if len(record) == 4 {
+		row.Data = SiteImportData{
+			SiteName:      strings.TrimSpace(record[0]),
+			ContactName:   strings.TrimSpace(record[1]),
+			ContactNumber: strings.TrimSpace(record[2]),
+			ContactEmail:  strings.TrimSpace(record[3]),
+		}
+	} else {
+		row.Data = SiteImportData{
+			SiteName:      strings.TrimSpace(record[0]),
+			Address:       strings.TrimSpace(record[1]),
+			ContactName:   strings.TrimSpace(record[2]),
+			ContactNumber: strings.TrimSpace(record[3]),
+			ContactEmail:  strings.TrimSpace(record[4]),
+		}
 	}
+	row.Data.SiteId = row.Data.SiteName
 
 	if row.Data.SiteName == "" {
 		row.Errors = append(
@@ -2177,6 +2203,9 @@ func buildSitePreviewRow(rowNumber int, record []string) SitePreviewRow {
 			row.Errors,
 			"Contact email cannot exceed 254 characters",
 		)
+	}
+	if len(row.Data.Address) > 250 {
+		row.Errors = append(row.Errors, "Address cannot exceed 250 characters")
 	}
 
 	if row.Data.ContactEmail != "" {
@@ -3499,6 +3528,7 @@ func CommitSitesImportHandler(w http.ResponseWriter, r *http.Request) {
 
 		site := database.Site{
 			Name:    data.SiteName,
+			Address: data.Address,
 			Contact: data.ContactName,
 			Phone:   data.ContactNumber,
 			Email:   data.ContactEmail,
@@ -6135,6 +6165,11 @@ func UpdateSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(strings.TrimSpace(siteJson.Address)) > 250 {
+		http.Error(w, "Site address cannot exceed 250 characters", http.StatusBadRequest)
+		return
+	}
+
 	err = sc.UpdateWithContext(r.Context(), sc.ConvJsonToSite(siteJson), tId)
 	if err != nil {
 		if writeConflict(w, err) {
@@ -7237,6 +7272,45 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	siteNames := make([]string, 0)
+	seenSiteNames := make(map[string]struct{})
+	for _, game := range sortedGames {
+		if game.Site == "" {
+			continue
+		}
+		if _, seen := seenSiteNames[game.Site]; !seen {
+			siteNames = append(siteNames, game.Site)
+			seenSiteNames[game.Site] = struct{}{}
+		}
+	}
+	siteAddresses := make(map[string]string, len(siteNames))
+	if len(siteNames) > 0 {
+		siteCursor, findErr := database.Client.Database(database.Database).Collection("sites").Find(
+			ctx,
+			bson.M{"tenantId": tId, "name": bson.M{"$in": siteNames}},
+			options.Find().SetProjection(bson.M{"_id": 0, "name": 1, "address": 1}),
+		)
+		if findErr != nil {
+			log.Printf("GetGames: unable to load site addresses: %v", findErr)
+		} else {
+			for siteCursor.Next(ctx) {
+				var site struct {
+					Name    string `bson:"name"`
+					Address string `bson:"address"`
+				}
+				if err := siteCursor.Decode(&site); err != nil {
+					log.Printf("GetGames: unable to read a site address: %v", err)
+					continue
+				}
+				siteAddresses[site.Name] = strings.TrimSpace(site.Address)
+			}
+			if err := siteCursor.Err(); err != nil {
+				log.Printf("GetGames: error reading site addresses: %v", err)
+			}
+			siteCursor.Close(ctx)
+		}
+	}
+
 	for _, game := range sortedGames {
 		gameRec := model.GameDescriptor{
 			GameFee:     utils.ConvertInt64ToAmtStr(game.GameFee),
@@ -7260,6 +7334,7 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 			Time:        game.Time,
 			Sport:       game.Sport,
 			Site:        game.Site,
+			SiteAddress: siteAddresses[game.Site],
 			Field:       game.Field,
 			NumOfGames:  game.NumOfGames,
 			Level:       game.Level,
@@ -8735,7 +8810,7 @@ func dataExportHeader(name string) []string {
 	case "officials":
 		return []string{"firstname", "lastname", "phone", "email", "address"}
 	case "sites":
-		return []string{"sitename", "contactname", "contactnumber", "contactemail"}
+		return []string{"sitename", "address", "contactname", "contactnumber", "contactemail"}
 	case "games":
 		return []string{"gameid", "date", "taxyear", "time", "sport", "site", "field", "numofgames", "level", "gamefee", "travelpay", "assignorfee", "association", "status", "official1", "official2", "official3", "official4", "official5", "official6", "official7", "official8", "official9", "official10", "assignor", "home", "visitor", "notes"}
 	case "levels":
@@ -8756,7 +8831,7 @@ func dataExportRow(name string, doc bson.M) ([]string, error) {
 	case "officials":
 		row = []string{get("firstName"), get("lastName"), get("phone"), get("email"), get("address")}
 	case "sites":
-		row = []string{get("name", "siteName"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail")}
+		row = []string{get("name", "siteName"), get("address"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail")}
 	case "levels":
 		row = []string{get("sport"), get("name"), get("gameFee"), get("active")}
 	case "expenses":

@@ -2313,6 +2313,7 @@ type SiteJson struct {
 	Contact  string `json:"contact"`
 	Phone    string `json:"phone"`
 	Email    string `json:"email"`
+	Address  string `json:"address"`
 	TenantId string `json:"-"`
 }
 
@@ -2322,6 +2323,7 @@ type SiteDoc struct {
 	Contact  string `bson:"contact,omitempty"`
 	Phone    string `bson:"phone,omitempty"`
 	Email    string `bson:"email,omitempty"`
+	Address  string `bson:"address,omitempty"`
 	TenantId string `bson:"tenantId"`
 }
 
@@ -2331,6 +2333,7 @@ type Site struct {
 	Contact string
 	Phone   string
 	Email   string
+	Address string
 }
 
 type SiteCollection struct {
@@ -2346,6 +2349,7 @@ func (sc *SiteCollection) ConvJsonToSite(aj SiteJson) Site {
 		Contact: aj.Contact,
 		Phone:   aj.Phone,
 		Email:   aj.Email,
+		Address: aj.Address,
 	}
 }
 
@@ -2356,6 +2360,7 @@ func (sc *SiteCollection) convSiteToDoc(site Site) SiteDoc {
 		Contact: site.Contact,
 		Phone:   site.Phone,
 		Email:   site.Email,
+		Address: site.Address,
 	}
 }
 
@@ -2366,6 +2371,7 @@ func (sc *SiteCollection) convDocToSite(doc SiteDoc) Site {
 		Contact: doc.Contact,
 		Phone:   doc.Phone,
 		Email:   doc.Email,
+		Address: doc.Address,
 	}
 }
 
@@ -2444,6 +2450,10 @@ func (sc *SiteCollection) AddWithContext(parentCtx context.Context, site Site, t
 	site.Contact = strings.TrimSpace(site.Contact)
 	site.Phone = strings.TrimSpace(site.Phone)
 	site.Email = strings.TrimSpace(site.Email)
+	site.Address = strings.TrimSpace(site.Address)
+	if len(site.Address) > 250 {
+		return fmt.Errorf("site address cannot exceed 250 characters")
+	}
 	if site.Email != "" && !validEmail(site.Email) {
 		return fmt.Errorf("site email address is invalid")
 	}
@@ -2665,6 +2675,10 @@ func (sc *SiteCollection) Update(site Site, tenantId string) error {
 func (sc *SiteCollection) UpdateWithContext(parentCtx context.Context, site Site, tenantId string) error {
 	if site.Version == "" {
 		return ErrConflict
+	}
+	site.Address = strings.TrimSpace(site.Address)
+	if len(site.Address) > 250 {
+		return fmt.Errorf("site address cannot exceed 250 characters")
 	}
 
 	var filter bson.M
