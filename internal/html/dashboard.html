@@ -1464,6 +1464,11 @@ function renderGames(
         `;
 
         const hasNotes = String(game.Notes ?? game.notes ?? "").length > 0;
+        const siteName = String(game.Site ?? "");
+        const siteAddress = String(game.SiteAddress ?? game.siteAddress ?? "").trim();
+        const siteHTML = siteAddress
+            ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(siteAddress)}" target="_blank" rel="noopener noreferrer">${escapeOfficialHTML(siteName)}</a>`
+            : escapeOfficialHTML(siteName);
         const notesGameButton = `
             <button type="button" class="notes-game-btn ${hasNotes ? "" : "notes-empty"}"
                 title="${hasNotes ? "View or update notes" : "Add notes"}"
@@ -1488,7 +1493,7 @@ function renderGames(
             <td>${game.Date || ""}</td>
             <td>${game.Time || ""}</td>
             <td>${game.Sport || ""}</td>
-            <td>${game.Site || ""}</td>
+            <td>${siteHTML}</td>
             <td>${game.Field || ""}</td>
             <td>${game.Home ?? game.home ?? ""}</td>
             <td>${game.Visitor ?? game.visitor ?? ""}</td>

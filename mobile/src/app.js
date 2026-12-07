@@ -11,7 +11,7 @@ import { Browser } from '@capacitor/browser';
 import {login, logout, apiGet, apiRequest, registerAccount, sessionEndedEvent} from './auth.js';
 import {createAnnouncementBanner,startAnnouncementLoop,announcementURL} from './announcements.js';
 import {config} from './config.js';
-import {summarize,dashboardURL,assignmentEarnings} from './data.js';
+import {summarize,dashboardURL,assignmentEarnings,googleMapsSearchURL} from './data.js';
 import {pendingGameWindow,countPendingGames} from './pending-games.js';
 import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
@@ -182,7 +182,6 @@ function render(games){
    ['small',`${g.Status} · ${g.Sport} · ${g.Level}`],
    ['h2',`${g.Date} · ${g.Time}`],
    ['p',(()=>{const count=Number(g.NumOfGames??g.numOfGames??0);return Number.isFinite(count)&&count>=0?`${count} ${count===1?'game':'games'}`:'Game count unavailable';})()],
-   ['p',`${g.Site || '—'} · Field: ${g.Field || '—'}`],
    ['p',`${g.Home||'—'} vs ${g.Visitor||'—'}`],
    ['p',`${g.Association} · Game ${g.GameId}`],
    ['strong',currency(assignmentEarnings(g))]
@@ -191,6 +190,21 @@ function render(games){
    el.textContent=text??'';
    card.append(el);
   }
+
+  const siteLine=document.createElement('p');
+  const siteAddress=String(g.SiteAddress??g.siteAddress??'').trim();
+  if(siteAddress){
+   const siteLink=document.createElement('a');
+   siteLink.href=googleMapsSearchURL(siteAddress);
+   siteLink.target='_blank';
+   siteLink.rel='noopener noreferrer';
+   siteLink.textContent=g.Site||'—';
+   siteLine.append(siteLink);
+  }else{
+   siteLine.textContent=g.Site||'—';
+  }
+  siteLine.append(document.createTextNode(` · Field: ${g.Field||'—'}`));
+  card.insertBefore(siteLine,card.children[3]||null);
 
   for(const official of g.Officials||[]){
    const el=document.createElement('p');

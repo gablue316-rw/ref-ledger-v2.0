@@ -40,6 +40,15 @@ export function dashboardURL(base,filters) {
  return url.href;
 }
 
+export function googleMapsSearchURL(address) {
+ const query=String(address??'').trim();
+ if(!query)return '';
+ const url=new URL('https://www.google.com/maps/search/');
+ url.searchParams.set('api','1');
+ url.searchParams.set('query',query);
+ return url.href;
+}
+
 export function normalizeTokens(result, now=Date.now()) {
  const p=result.access_token_response??result;
  const expiry=p.expires_at!=null?Number(p.expires_at):now+Number(p.expires_in)*1000;

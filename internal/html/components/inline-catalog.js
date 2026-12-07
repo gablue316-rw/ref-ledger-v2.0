@@ -15,12 +15,16 @@
             <label>Last name<input name="lastName" required></label>
             <label>Phone<input name="phone" type="tel"></label>
             <label>Email<input name="email" type="email"></label>
-            <label>Address<input name="address"></label>`,
+            <label>Address<input name="address" maxlength="250"></label>`,
         site: `
             <label>Site name<input name="name" required></label>
             <label>Contact name<input name="contact"></label>
             <label>Phone<input name="phone" type="tel"></label>
-            <label>Email<input name="email" type="email"></label>`,
+            <label>Email<input name="email" type="email"></label>
+            <label>Street<input name="street" maxlength="250"></label>
+            <label>City<input name="city" maxlength="100"></label>
+            <label>State<input name="state" maxlength="50"></label>
+            <label>ZIP<input name="zip" maxlength="20"></label>`,
         assignor: `
             <label>Assignor name<input name="name" required></label>`,
         association: `

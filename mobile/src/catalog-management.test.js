@@ -72,6 +72,27 @@ test('other catalogs retain their name ordering',async()=>{
  }
 });
 
+test('site filters combine independently and include legacy address fallback',async()=>{
+ const rows=[
+  {name:'Alpha',street:'10 Main St',city:'Atlanta',state:'GA',zip:'00501'},
+  {name:'Beta',street:'20 Oak Ave',city:'Atlanta',state:'GA',zip:'12345-6789'},
+  {name:'Legacy',address:'10 Main St, Atlanta, GA',city:'',state:'',zip:''}
+ ];
+ const root=new Node('div'),catalog=createCatalogManagement('site',root,async()=>{},async()=>rows);
+ const names=()=>root.walk().filter(node=>node.tagName==='H3').map(node=>node.textContent);
+ await catalog.load();
+ const city=input(root,'site-filter-city'),state=input(root,'site-filter-state');
+ const zip=input(root,'site-filter-zip'),street=input(root,'site-filter-street');
+ city.value='Atlanta';state.value='ga';city.oninput();
+ assert.deepEqual(names(),['Alpha','Beta']);
+ zip.value='005';zip.oninput();
+ assert.deepEqual(names(),['Alpha']);
+ zip.value='';city.value='';state.value='';street.value='main';street.oninput();
+ assert.deepEqual(names(),['Alpha','Legacy']);
+ catalog.clear();
+ assert.equal(city.value,'');
+});
+
 test('catalog saves, preserves failed input, refreshes selectors, and retains blocked rows',async()=>{
  document.body.replaceChildren();
  let rows=[],failSave=true,blocked=true,refreshes=0,confirmText='';
@@ -90,10 +111,14 @@ test('catalog saves, preserves failed input, refreshes selectors, and retains bl
  catalog.setCanWrite(true);await catalog.load();
  button(root,'Add site').onclick();
  let editor=form();input(editor,'name').value='Central';input(editor,'phone').value='555';
+ input(editor,'street').value='123 Main St, Suite 2';input(editor,'city').value='Atlanta';
+ input(editor,'state').value='GA';input(editor,'zip').value='00501';
  await submit(editor);
  assert.equal(input(editor,'name').value,'Central');
  assert.equal(editor.walk().find(node=>node.className==='catalog-error').textContent,'Site already exists');
  failSave=false;await submit(editor);
+ assert.equal(rows[0].street,'123 Main St, Suite 2');
+ assert.equal(rows[0].city,'Atlanta');assert.equal(rows[0].state,'GA');assert.equal(rows[0].zip,'00501');
  assert.equal(refreshes,1);
  assert.ok(root.walk().some(node=>node.tagName==='H3'&&node.textContent==='Central'));
  button(root,'Edit').onclick();editor=form();input(editor,'phone').value='123';await submit(editor);

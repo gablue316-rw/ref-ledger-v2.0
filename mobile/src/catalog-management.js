@@ -5,7 +5,7 @@ import {responseError} from './game-data.js';
 const definitions={
  official:{title:'Official',fields:[['firstName','First name',true],['lastName','Last name',true],['phone','Phone'],['email','Email'],['address','Address']],identity:['firstName','lastName']},
  association:{title:'Association',fields:[['id','Association ID',true],['name','Association name'],['contact','Contact name'],['phone','Phone'],['email','Email'],['assignors','Assignors (comma-separated)']],identity:['id']},
- site:{title:'Site',fields:[['name','Site name',true],['contact','Contact name'],['phone','Phone'],['email','Email']],identity:['name']}
+ site:{title:'Site',fields:[['name','Site name',true],['contact','Contact name'],['phone','Phone'],['email','Email'],['street','Street'],['city','City'],['state','State'],['zip','ZIP']],identity:['name']}
 };
 const element=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const name=(type,item)=>type==='official'?`${item.firstName} ${item.lastName}`.trim():item.name||item.id;
@@ -27,6 +27,11 @@ export function createCatalogManagement(type,root,onChanged,send=request){
  const refresh=element('button','Refresh');refresh.type='button';refresh.className='secondary';
  const list=element('div');
  const search=type==='official'?element('input'):null;
+ const siteFilters=type==='site'?['street','city','state','zip'].map(key=>{
+  const label=element('label',key==='zip'?'Filter by ZIP':`Filter by ${key[0].toUpperCase()+key.slice(1)}`);
+  const input=element('input');input.type='search';input.name=`site-filter-${key}`;
+  label.append(input);root.append(label);return [key,input];
+ }):[];
  actions.append(add,refresh);root.append(actions);
  if(search){
   const label=element('label','Search officials');
@@ -39,17 +44,29 @@ export function createCatalogManagement(type,root,onChanged,send=request){
  const render=()=>{
   list.replaceChildren();
   const terms=search?.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)??[];
-  const matches=terms.length?records.filter(record=>{
+  const filters=Object.fromEntries(siteFilters.map(([key,input])=>[key,input.value.trim().toLocaleLowerCase()]));
+  const matches=records.filter(record=>{
    const fullName=name(type,record).toLocaleLowerCase();
-   return terms.every(term=>fullName.includes(term));
-  }):records;
+   return terms.every(term=>fullName.includes(term))&&
+    siteFilters.every(([key])=>!filters[key]||String(key==='street'?(record.street||record.address):record[key]??'').toLocaleLowerCase().includes(filters[key]));
+  });
   if(terms.length&&records.length&&!matches.length){
    const empty=element('p','No officials match your search.');
+   empty.setAttribute('role','status');list.append(empty);
+  }
+  if(siteFilters.some(([key])=>filters[key])&&records.length&&!matches.length){
+   const empty=element('p','No sites match these address filters.');
    empty.setAttribute('role','status');list.append(empty);
   }
   for(const record of matches){
    const card=element('article');card.className='mobile-record';
    card.append(element('h3',name(type,record)));
+   if(type==='site'){
+    const address=record.street
+     ?[record.street,record.city,record.state,record.zip].filter(Boolean).join(', ')
+     :record.address||'';
+    if(address)card.append(element('p',address));
+   }
    if(canWrite){
     const buttons=element('div');buttons.className='mobile-actions';
     const edit=element('button','Edit');edit.type='button';edit.className='secondary';edit.disabled=busy;edit.onclick=()=>openForm(record);
@@ -59,6 +76,7 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    list.append(card);
   }
  };
+ siteFilters.forEach(([,input])=>input.oninput=render);
  async function load(){
   if(busy||dialog)return;
   const current=++generation;busy=true;controls();list.replaceChildren();setMessage(`Loading ${definition.title.toLowerCase()}s…`);
@@ -97,6 +115,10 @@ export function createCatalogManagement(type,root,onChanged,send=request){
   for(const [key,labelText,required] of definition.fields){
    const label=element('label',labelText),input=element('input');input.name=key;input.type=key==='email'?'email':key==='phone'?'tel':'text';
    input.required=!!required;input.readOnly=!!record&&definition.identity.includes(key);input.value=record?.[key]??prefill[key]??'';
+   if(type==='site'&&key==='street')input.maxLength=250;
+   if(type==='site'&&key==='city')input.maxLength=100;
+   if(type==='site'&&key==='state')input.maxLength=50;
+   if(type==='site'&&key==='zip')input.maxLength=20;
    label.append(input);form.append(label);
   }
   const error=element('p');error.className='catalog-error';error.setAttribute('role','alert');
@@ -121,5 +143,5 @@ export function createCatalogManagement(type,root,onChanged,send=request){
  }
  if(search)search.oninput=render;
  add.onclick=()=>openForm(null);refresh.onclick=load;
- return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];if(search)search.value='';refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
+ return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];if(search)search.value='';siteFilters.forEach(([,input])=>input.value='');refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
 }
