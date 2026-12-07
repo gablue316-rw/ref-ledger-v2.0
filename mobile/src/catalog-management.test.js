@@ -41,6 +41,26 @@ test('officials are displayed by last name then first name on load and refresh',
  assert.deepEqual(names(),['amy Adams','Ben Adams','Zoe adams','Mary Jane Baker','Aaron Zulu']);
 });
 
+test('official search matches partial names in either order and clears on sign-out',async()=>{
+ const rows=[{id:1,firstName:'Mary Jane',lastName:'Baker'},{id:2,firstName:'Zoe',lastName:'Adams'}];
+ const root=new Node('div'),catalog=createCatalogManagement('official',root,async()=>{},async()=>rows);
+ const names=()=>root.walk().filter(node=>node.tagName==='H3').map(node=>node.textContent);
+ const search=input(root,'official-search');
+ await catalog.load();
+ search.value='  BAK   mary ';search.oninput();
+ assert.deepEqual(names(),['Mary Jane Baker']);
+ await button(root,'Refresh').onclick();
+ assert.deepEqual(names(),['Mary Jane Baker']);
+ search.value='Smith';search.oninput();
+ assert.deepEqual(names(),[]);
+ assert.ok(root.walk().some(node=>node.textContent==='No officials match your search.'));
+ search.value='';search.oninput();
+ assert.deepEqual(names(),['Zoe Adams','Mary Jane Baker']);
+ search.value='Baker';
+ catalog.clear();
+ assert.equal(search.value,'');
+});
+
 test('other catalogs retain their name ordering',async()=>{
  for(const [type,rows,expected] of [
   ['site',[{name:'Zulu'},{name:'Alpha'}],['Alpha','Zulu']],
