@@ -17,7 +17,7 @@ import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
-import {createOfficialText} from './official-text.js';
+import {createOfficialText,smsPhone} from './official-text.js';
 
 const $=id=>document.getElementById(id),
  currency=n=>new Intl.NumberFormat('en-US',{
@@ -220,6 +220,22 @@ function render(games){
    textOfficials.textContent='Text officials';
    textOfficials.onclick=()=>officialText.open(g,assigned);
    card.append(textOfficials);
+  }
+
+  const assignor=String(g.Assignor??'').trim();
+  if(assignor){
+   const assignorLine=document.createElement('p');
+   assignorLine.textContent=`Assignor: ${assignor}`;
+   card.append(assignorLine);
+   const phone=smsPhone(g.AssignorPhone);
+   if(phone){
+    const textAssignor=document.createElement('button');
+    textAssignor.type='button';
+    textAssignor.className='secondary';
+    textAssignor.textContent='Text assignor';
+    textAssignor.onclick=()=>officialText.openAssignor({phone,name:assignor});
+    card.append(textAssignor);
+   }
   }
 
   gameActions.decorate(card,g);

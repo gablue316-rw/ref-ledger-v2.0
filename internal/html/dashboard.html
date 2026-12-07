@@ -648,7 +648,7 @@ body {
 #officialTextDialog::backdrop { background: rgb(0 0 0 / 55%); }
 #officialTextDialog h2 { margin-top: 0; }
 .official-text-recipients { padding: .5rem .75rem; margin-bottom: .75rem; }
-.official-text-recipients label { display: flex; align-items: center; gap: .5rem; }
+.official-text-recipients label:not([hidden]) { display: flex; align-items: center; gap: .5rem; }
 #officialTextRecipients { max-height: 10rem; overflow: auto; }
 #officialTextDialog textarea {
     display: block;
@@ -1477,6 +1477,9 @@ function renderGames(
                 <i class="fa-solid fa-note-sticky" aria-hidden="true"></i>
             </button>`;
         const officialsHtml = renderOfficialAssignments(game);
+        const assignor = String(game.Assignor ?? game.assignor ?? "");
+        const assignorPhone = normalizeTextPhone(game.AssignorPhone);
+
 
         row.innerHTML = `
             <td class="game-actions-cell">
@@ -1508,9 +1511,17 @@ function renderGames(
                 </span>
             </td>
             <td>${officialsHtml}</td>
-            <td>${game.Assignor ?? game.assignor ?? ""}</td>            
+            <td>
+                ${escapeOfficialHTML(assignor)}
+                ${assignorPhone ? `<button type="button" class="group-text-btn assignor-text-btn"
+                    title="Text assignor" aria-label="Text assignor">
+                    <i class="fa-solid fa-comments" aria-hidden="true"></i></button>` : ""}
+            </td>
         `;
 
+        row.querySelector(".assignor-text-btn")?.addEventListener("click", () => {
+            openOfficialTextComposer([{phone: assignorPhone, name: assignor}], "", true);
+        });
         tbody.appendChild(row);
     });
 }
@@ -3003,15 +3014,17 @@ function defaultOfficialText(game, now = new Date()) {
     return draft.length <= 500 ? draft : '';
 }
 
-function openOfficialTextComposer(officials, defaultMessage) {
+function openOfficialTextComposer(officials, defaultMessage, textingAssignor = false) {
     const dialog = document.getElementById("officialTextDialog");
     if (dialog.open) return;
 
+    document.getElementById("officialTextTitle").textContent = textingAssignor ? "Text assignor" : "Text officials";
     const form = dialog.querySelector("form");
     const message = form.elements.message;
     const send = form.elements.send;
     const count = document.getElementById("officialTextCount");
     const selectAll = form.elements.allOfficials;
+    selectAll.closest("label").hidden = textingAssignor;
     const list = document.getElementById("officialTextRecipients");
     const checkboxes = officials.map(official => {
         const checkbox = document.createElement("input");
@@ -3109,7 +3122,7 @@ async function openOfficialsGroupText(button) {
 }
 
 document.addEventListener("click", event => {
-    const button = event.target.closest(".group-text-btn");
+    const button = event.target.closest(".group-text-btn[data-officials]");
     if (!button) return;
     event.preventDefault();
     openOfficialsGroupText(button);

@@ -7124,7 +7124,8 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 
 	type dashboardGameView struct {
 		model.GameView
-		Officials []model.GameOfficialDoc `json:"Officials"`
+		Officials     []model.GameOfficialDoc `json:"Officials"`
+		AssignorPhone string                  `json:"AssignorPhone,omitempty"`
 	}
 
 	var games []model.HtmlResponse
@@ -7379,6 +7380,8 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	assignorContacts := loadDashboardAssignorContacts(ctx, tId, sortedGames)
+
 	for _, game := range sortedGames {
 		gameRec := model.GameDescriptor{
 			GameFee:     utils.ConvertInt64ToAmtStr(game.GameFee),
@@ -7447,8 +7450,9 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 		})
 
 		gameViews = append(gameViews, dashboardGameView{
-			GameView:  view,
-			Officials: assignments,
+			GameView:      view,
+			Officials:     assignments,
+			AssignorPhone: assignorContacts[game.Association].phoneFor(game.Assignor),
 		})
 	}
 
