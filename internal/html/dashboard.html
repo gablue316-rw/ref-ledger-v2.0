@@ -632,6 +632,8 @@ body {
 .official-assignment { display: block; margin-bottom: 6px; white-space: nowrap; }
 .official-role-title { font-weight: bold; color: #475569; }
 .officials-with-text { display: flex; align-items: flex-start; gap: 10px; }
+.contact-actions { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 4px; }
+.contact-actions a { text-decoration: none; }
 .group-text-btn { border: 0; background: transparent; color: #2563eb; padding: 4px; font-size: 18px; cursor: pointer; }
 .group-text-btn:hover { color: #1d4ed8; }
 .group-text-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; border-radius: 3px; }
@@ -1344,10 +1346,12 @@ function setEditSelectValue(selectId, value, addMissingOption = true) {
 function renderGames(
     games,
     emptyMessage = "No games were found matching your search criteria.",
-    messageType = "info"
+    messageType = "info",
+    officialDirectory = []
 ) {
     displayedDashboardGames = Array.isArray(games) ? games : [];
     const tbody = document.getElementById("gamesBody");
+    const findOfficial = dashboardOfficialLookup(officialDirectory);
     const displayedGameCount = displayedDashboardGames.reduce(
         (total, game) => {
             const count = Number(game.NumOfGames ?? game.numOfGames ?? 0);
@@ -1476,7 +1480,7 @@ function renderGames(
                 onclick="openEditGame(decodeURIComponent('${encodedGameId}'), decodeURIComponent('${encodedAssociation}'), true)">
                 <i class="fa-solid fa-note-sticky" aria-hidden="true"></i>
             </button>`;
-        const officialsHtml = renderOfficialAssignments(game);
+        const officialsHtml = renderOfficialAssignments(game, findOfficial);
         const assignor = String(game.Assignor ?? game.assignor ?? "");
         const assignorPhone = normalizeTextPhone(game.AssignorPhone);
 
@@ -1513,14 +1517,19 @@ function renderGames(
             <td>${officialsHtml}</td>
             <td>
                 ${escapeOfficialHTML(assignor)}
-                ${assignorPhone ? `<button type="button" class="group-text-btn assignor-text-btn"
-                    title="Text assignor" aria-label="Text assignor">
-                    <i class="fa-solid fa-comments" aria-hidden="true"></i></button>` : ""}
+                ${renderContactActions(assignor, assignorPhone, "assignor")}
             </td>
         `;
 
-        row.querySelector(".assignor-text-btn")?.addEventListener("click", () => {
-            openOfficialTextComposer([{phone: assignorPhone, name: assignor}], "", true);
+        row.addEventListener("click", event => {
+            const button = event.target.closest(".individual-text-btn");
+            if (!button) return;
+            const isAssignor = button.dataset.role === "assignor";
+            openOfficialTextComposer(
+                [{phone: button.dataset.phone, name: button.dataset.name}],
+                isAssignor ? "" : defaultOfficialText(game),
+                isAssignor ? "Text assignor" : "Text official"
+            );
         });
         tbody.appendChild(row);
     });
@@ -1562,10 +1571,8 @@ async function loadOfficialDetails(officialId, game) {
 
         const phoneNumber = (official.Phone || "").trim();
 
-        if (phoneNumber) {
-            const smsNumber =
-                phoneNumber.replace(/[^\d+]/g, "");
-
+        const smsNumber = normalizeTextPhone(phoneNumber);
+        if (smsNumber) {
             phoneLink.textContent = phoneNumber;
             phoneLink.href = `sms:${smsNumber}`;
             phoneLink.onclick = event => {
@@ -1579,7 +1586,7 @@ async function loadOfficialDetails(officialId, game) {
                 `${official.Name || phoneNumber}`
             );
         } else {
-            phoneLink.textContent = "Not available";
+            phoneLink.textContent = phoneNumber || "Not available";
             phoneLink.removeAttribute("href");
             phoneLink.onclick = null;
             phoneLink.removeAttribute("aria-label");
@@ -2080,7 +2087,19 @@ async function fetchGames(
 
         console.log("Games:", games);
 
-        renderGames(games, emptyMessage);
+        let directory = [];
+        if (Array.isArray(games) && games.some(game => savedDashboardOfficials(game).length)) {
+            try {
+                const response = await fetch("/api/officialsDirectory");
+                if (response.ok) {
+                    const records = await response.json();
+                    if (Array.isArray(records)) directory = records;
+                }
+            } catch (error) {
+                console.error("Unable to load official contacts:", error);
+            }
+        }
+        renderGames(games, emptyMessage, "info", directory);
 
     } catch (err) {
         console.error("Failed to load games:", err);
@@ -2945,7 +2964,33 @@ function escapeOfficialHTML(value) {
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
 
-function renderOfficialAssignments(game) {
+function dashboardOfficialLookup(directory) {
+    const byId = new Map();
+    const byName = new Map();
+    const nameKey = name => String(name).trim().toLowerCase();
+    for (const contact of directory) {
+        byId.set(String(contact.Id), contact);
+        const key = nameKey([contact.FirstName, contact.LastName].filter(Boolean).join(" "));
+        byName.set(key, byName.has(key) ? null : contact);
+    }
+    return official => official.officialId ? byId.get(official.officialId) : byName.get(nameKey(official.name));
+}
+
+function renderContactActions(name, phone, role) {
+    if (!phone || !name.trim() || name.trim().toLowerCase() === "unassigned") return "";
+    const label = escapeOfficialHTML(name);
+    return `<span class="contact-actions">
+        <button type="button" class="group-text-btn individual-text-btn" data-role="${role}"
+            data-name="${label}" data-phone="${phone}" title="Text ${label}" aria-label="Text ${label}">
+            <i class="fa-solid fa-comment-sms" aria-hidden="true"></i>
+        </button>
+        <a class="group-text-btn" href="tel:${phone}" title="Call ${label}" aria-label="Call ${label}">
+            <i class="fa-solid fa-phone" aria-hidden="true"></i>
+        </a>
+    </span>`;
+}
+
+function renderOfficialAssignments(game, findOfficial) {
     const assignments = savedDashboardOfficials(game);
     const names = assignments.map(official => {
         const name = official.name || (official.officialId ? `Official ${official.officialId}` : "Unassigned");
@@ -2953,7 +2998,8 @@ function renderOfficialAssignments(game) {
         const person = official.officialId && name !== "Unassigned"
             ? `<a href="#" class="official-link" data-official-id="${escapeOfficialHTML(official.officialId)}">${escapeOfficialHTML(name)}</a>`
             : escapeOfficialHTML(name);
-        return `<span class="official-assignment">${label}${person}</span>`;
+        const phone = normalizeTextPhone(findOfficial(official)?.Phone);
+        return `<span class="official-assignment">${label}${person}${renderContactActions(name, phone, "official")}</span>`;
     }).join("");
     const recipients = assignments.filter(official =>
         official.name !== "Unassigned" && (official.officialId || official.name));
@@ -3014,17 +3060,17 @@ function defaultOfficialText(game, now = new Date()) {
     return draft.length <= 500 ? draft : '';
 }
 
-function openOfficialTextComposer(officials, defaultMessage, textingAssignor = false) {
+function openOfficialTextComposer(officials, defaultMessage, title = "Text officials") {
     const dialog = document.getElementById("officialTextDialog");
     if (dialog.open) return;
 
-    document.getElementById("officialTextTitle").textContent = textingAssignor ? "Text assignor" : "Text officials";
+    document.getElementById("officialTextTitle").textContent = title;
     const form = dialog.querySelector("form");
     const message = form.elements.message;
     const send = form.elements.send;
     const count = document.getElementById("officialTextCount");
     const selectAll = form.elements.allOfficials;
-    selectAll.closest("label").hidden = textingAssignor;
+    selectAll.closest("label").hidden = officials.length === 1;
     const list = document.getElementById("officialTextRecipients");
     const checkboxes = officials.map(official => {
         const checkbox = document.createElement("input");
