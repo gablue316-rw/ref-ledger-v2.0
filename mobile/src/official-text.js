@@ -15,21 +15,35 @@ export function smsPhone(value) {
  return /^1[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? '+' + digits : '';
 }
 
+export function officialContactLookup(directory) {
+ const byId = new Map();
+ const byName = new Map();
+ const nameKey = name => String(name ?? '').trim().toLowerCase();
+ for (const official of directory) {
+  const name = [official.FirstName, official.LastName].filter(Boolean).join(' ');
+  const contact = {name, phone: smsPhone(official.Phone)};
+  byId.set(String(official.Id), contact);
+  const key = nameKey(name);
+  byName.set(key, byName.has(key) ? null : contact);
+ }
+ return assignment => {
+  const contact = assignment.officialId ? byId.get(String(assignment.officialId)) : byName.get(nameKey(assignment.name));
+  if (!contact?.phone || nameKey(assignment.name) === 'unassigned') return null;
+  return {phone: contact.phone, name: contact.name || assignment.name || contact.phone};
+ };
+}
+
 export function officialTextRecipients(assignments, directory) {
- const officials = new Map(directory.map(official => [String(official.Id), official]));
+ const findContact = officialContactLookup(directory);
  const recipients = new Map();
  let missing = 0;
  for (const assignment of assignments) {
-  const official = officials.get(String(assignment.officialId));
-  const phone = smsPhone(official?.Phone);
-  if (!phone) {
+  const contact = findContact(assignment);
+  if (!contact) {
    missing++;
    continue;
   }
-  if (!recipients.has(phone)) {
-   const name = [official.FirstName, official.LastName].filter(Boolean).join(' ');
-   recipients.set(phone, {phone, name: name || assignment.name || phone});
-  }
+  if (!recipients.has(contact.phone)) recipients.set(contact.phone, contact);
  }
  return {recipients: [...recipients.values()], missing};
 }
@@ -127,14 +141,14 @@ export function createOfficialText(dialog, loadOfficials) {
    request++;
    if (dialog.open) dialog.close();
   },
-  openAssignor(person) {
+  openIndividual(person, game) {
    if (dialog.open) return;
    request++;
    sending = false;
    recipients = [person];
-   title.textContent = 'Text assignor';
+   title.textContent = game ? 'Text official' : 'Text assignor';
    recipient.replaceChildren(new Option(person.name, person.phone));
-   message.value = '';
+   message.value = game ? officialTextDraft(game) : '';
    status.textContent = '';
    update();
    dialog.showModal();
