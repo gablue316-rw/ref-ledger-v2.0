@@ -1880,8 +1880,7 @@ function renderFinancialReport(report) {
         { label: "Tax Year", field: "taxYear" },
         { label: "Earnings Before Payroll Deductions", field: "grossIncome" },
         { label: "Total Expenses", field: "totalExpenses" },
-        { label: "Net Income Before Taxes", field: "netIncome" },
-        { label: "Total Mileage", field: "totalMileage" }
+        { label: "Net Income Before Taxes", field: "netIncome" }
     ];
 
     const totalFields = columns.slice(2).map(column => column.field);
@@ -1914,9 +1913,7 @@ function renderFinancialReport(report) {
             const value = parseReportNumber(row[column.field]);
             totals[column.field] += value;
 
-            cell.textContent = column.field === "totalMileage"
-                ? formatMileage(value)
-                : formatCurrency(value);
+            cell.textContent = formatCurrency(value);
         });
     });
 
@@ -1926,9 +1923,7 @@ function renderFinancialReport(report) {
 
     totalFields.forEach(field => {
         const cell = totalRow.insertCell();
-        cell.textContent = field === "totalMileage"
-            ? formatMileage(totals[field])
-            : formatCurrency(totals[field]);
+        cell.textContent = formatCurrency(totals[field]);
     });
 
     const note = document.createElement("p");
@@ -1936,7 +1931,7 @@ function renderFinancialReport(report) {
     note.style.color = "#64748b";
     note.textContent =
         "Payroll deductions are recorded when payments are entered and are included in Total Expenses. " +
-        "Net Income Before Taxes reflects those deductions.";
+        "Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings.";
 
     const container = document.getElementById("reportContainer");
     container.className = "";
@@ -2049,7 +2044,6 @@ function renderExpenseReport(report) {
         { label: "Dues", field: "dues" },
         { label: "Camp Fees", field: "campFees" },
         { label: "Equipment", field: "equipment" },
-        { label: "Payroll Deductions", field: "payrollDeductions" },
         { label: "Total Expenses", field: "totalExpenses" },
         { label: "Mileage", field: "mileage" }
     ];

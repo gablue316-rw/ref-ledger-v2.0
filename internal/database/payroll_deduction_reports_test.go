@@ -34,7 +34,7 @@ func TestPayrollDeductionReportAcceptanceTotals(t *testing.T) {
 		payrollDeduction := bson.D{
 			{Key: "association", Value: "MSO"},
 			{Key: "taxYear", Value: "2025"},
-			{Key: "type", Value: "Mileage"},
+			{Key: "type", Value: "Association Dues"},
 			{Key: "amount", Value: int64(3000)},
 			{Key: "mileage", Value: int64(0)},
 			{Key: "source", Value: PayrollDeductionSource},
@@ -84,7 +84,7 @@ func TestPayrollDeductionReportAcceptanceTotals(t *testing.T) {
 			mt.Fatal(err)
 		}
 		expenseRecord := expenses["3:MSO:2025"]
-		if expenseRecord.PayrollDeductions != "$30.00" || expenseRecord.TotalExpenses != "$50.00" {
+		if expenseRecord.Dues != "$30.00" || expenseRecord.Food != "$20.00" || expenseRecord.TotalExpenses != "$50.00" {
 			mt.Fatalf("unexpected expense report totals: %+v", expenseRecord)
 		}
 
@@ -92,7 +92,7 @@ func TestPayrollDeductionReportAcceptanceTotals(t *testing.T) {
 		if err != nil {
 			mt.Fatal(err)
 		}
-		if financialPDF.note != "Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes reflects those deductions." ||
+		if len(financialPDF.columns) != 4 || financialPDF.note != "Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings." ||
 			financialPDF.rows[0][1] != "$510.00" ||
 			financialPDF.rows[0][2] != "$50.00" ||
 			financialPDF.rows[0][3] != "$460.00" {

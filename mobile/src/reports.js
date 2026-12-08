@@ -43,6 +43,8 @@ function displayValue(value){
 export function isVisibleReportField(type,key){
  const field=String(key).toLowerCase();
  return !(type==='game'&&field==='version')&&
+  !(type==='financial'&&field==='totalmileage')&&
+  !(type==='expense'&&field==='payrolldeductions')&&
   !(type==='reconciliation'&&(field==='linkedgames'||field==='unlinkedgames'));
 }
 export function appendAssociationParams(params,associations){
@@ -92,7 +94,7 @@ function reportTotals(type,rows){
  const moneyFields={
   financial:[['Earnings Before Payroll Deductions','grossIncome'],['Total Expenses','totalExpenses'],['Net Income Before Taxes','netIncome']],
   revenue:[['Total Game Fees','totGameFees'],['Total Travel Pay','totTravelPay'],['Gross Earnings','grossRevenue'],['Total Assignor Fees','totAssignorFees'],['Payroll Deductions','payrollDeductions'],['Net Revenue','netRevenue']],
-  expense:[['Food','food'],['Dues','dues'],['Camp Fees','campFees'],['Equipment','equipment'],['Payroll Deductions','payrollDeductions'],['Total Expenses','totalExpenses']],
+  expense:[['Food','food'],['Dues','dues'],['Camp Fees','campFees'],['Equipment','equipment'],['Total Expenses','totalExpenses']],
   reconciliation:[['Payment Amount','paymentAmt'],['Calculated Amount','calculatedAmt']]
  };
  if(type==='game'){
@@ -102,8 +104,7 @@ function reportTotals(type,rows){
  }
  if(type==='financial'||type==='revenue'||type==='expense'||type==='reconciliation'){
   for(const [label,key] of moneyFields[type])totals.push([label,currency(sum(label,key))]);
-  const mileageKey=type==='financial'?'totalMileage':type==='expense'?'mileage':'';
-  if(mileageKey)totals.push([type==='financial'?'Total Mileage':'Mileage',mileage(sum('',mileageKey))]);
+  if(type==='expense')totals.push(['Mileage',mileage(sum('','mileage'))]);
   if(type==='revenue')totals.unshift(['Number of Games',new Intl.NumberFormat('en-US').format(sum('','numOfGames'))]);
   return totals;
  }
@@ -193,7 +194,13 @@ export function createReports(root){
    const heading=document.createElement('h3');heading.textContent=type==='game'?'Game report summary':'Grand totals';summary.append(heading);
    const list=document.createElement('dl');
    for(const [name,value] of totals){const term=document.createElement('dt');term.textContent=name;const detail=document.createElement('dd');detail.textContent=value;list.append(term,detail);}
-   summary.append(list);output.append(summary);
+   summary.append(list);
+   if(type==='financial'){
+    const note=document.createElement('p');
+    note.textContent='Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings.';
+    summary.append(note);
+   }
+   output.append(summary);
   }
   rows.forEach((row,index)=>{
    const card=document.createElement('article');card.className='mobile-record';

@@ -6212,25 +6212,23 @@ func GetExpenseReports(
 		record.Association = key.Association
 		record.TaxYear = key.TaxYear
 
-		if expense.Source == PayrollDeductionSource {
-			record.PayrollDeductions += expense.Amount
-			record.TotalExpenses += expense.Amount
-		} else {
-			switch strings.ToLower(strings.TrimSpace(expense.Type)) {
-			case "food":
-				record.Food += expense.Amount
-			case "dues", "association dues":
-				record.Dues += expense.Amount
-			case "camp fees", "camp fee", "campfees":
-				record.CampFees += expense.Amount
-			case "equipment":
-				record.Equipment += expense.Amount
-			case "mileage":
+		expenseType := strings.ToLower(strings.TrimSpace(expense.Type))
+		switch expenseType {
+		case "food":
+			record.Food += expense.Amount
+		case "dues", "association dues":
+			record.Dues += expense.Amount
+		case "camp fees", "camp fee", "campfees":
+			record.CampFees += expense.Amount
+		case "equipment":
+			record.Equipment += expense.Amount
+		case "mileage":
+			if expense.Source != PayrollDeductionSource {
 				record.Mileage += expense.Mileage
 			}
-			if !strings.EqualFold(strings.TrimSpace(expense.Type), "Mileage") {
-				record.TotalExpenses += expense.Amount
-			}
+		}
+		if expenseType != "mileage" || expense.Source == PayrollDeductionSource {
+			record.TotalExpenses += expense.Amount
 		}
 
 		expenseRecords[key] = record
@@ -6258,15 +6256,14 @@ func GetExpenseReports(
 		)
 
 		response[responseKey] = model.ExpenseReportResponse{
-			Association:       record.Association,
-			TaxYear:           record.TaxYear,
-			Food:              formatCurrency(record.Food),
-			Dues:              formatCurrency(record.Dues),
-			CampFees:          formatCurrency(record.CampFees),
-			Equipment:         formatCurrency(record.Equipment),
-			Mileage:           formatInt64Hundredths(record.Mileage),
-			PayrollDeductions: formatCurrency(record.PayrollDeductions),
-			TotalExpenses:     formatCurrency(record.TotalExpenses),
+			Association:   record.Association,
+			TaxYear:       record.TaxYear,
+			Food:          formatCurrency(record.Food),
+			Dues:          formatCurrency(record.Dues),
+			CampFees:      formatCurrency(record.CampFees),
+			Equipment:     formatCurrency(record.Equipment),
+			Mileage:       formatInt64Hundredths(record.Mileage),
+			TotalExpenses: formatCurrency(record.TotalExpenses),
 		}
 	}
 
