@@ -18,10 +18,19 @@ test('report summary totals mirror web calculations for financial and 1099 repor
  ]).totals,[
   ['Earnings Before Payroll Deductions','$135.50'],
   ['Total Expenses','$22.25'],
-  ['Net Income Before Taxes','$113.25'],
-  ['Total Mileage','15']
+  ['Net Income Before Taxes','$113.25']
  ]);
  assert.deepEqual(summarizeReport('1099',[{taxYear:'2025',association:'A',amount:'125.50'},{taxYear:'2025',association:'B',amount:'1.25'}]).totals,[['Grand Total','$126.75']]);
+});
+
+test('expense summaries keep deductions in their expense categories and mileage in miles',()=>{
+ const {totals}=summarizeReport('expense',[{dues:'$75.00',mileage:371,totalExpenses:'$105.23'}]);
+ const byLabel=Object.fromEntries(totals);
+ assert.equal(byLabel.Dues,'$75.00');
+ assert.equal(byLabel.Mileage,'371');
+ assert.equal(byLabel['Total Expenses'],'$105.23');
+ assert.equal('Payroll Deductions' in byLabel,false);
+ assert.equal(isVisibleReportField('financial','totalMileage'),false);
 });
 
 test('reports with no data have no fabricated totals',()=>{

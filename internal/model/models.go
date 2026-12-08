@@ -425,27 +425,25 @@ type RevenueReportResponse struct {
 }
 
 type ExpenseReport struct {
-	Association       string `json:"association"`
-	Food              int64  `json:"food"`
-	Dues              int64  `json:"dues"`
-	CampFees          int64  `json:"campFees"`
-	Equipment         int64  `json:"equipment"`
-	Mileage           int64  `json:"mileage"`
-	PayrollDeductions int64  `json:"payrollDeductions"`
-	TotalExpenses     int64  `json:"totalExpenses"`
-	TaxYear           string `json:"taxYear"`
+	Association   string `json:"association"`
+	Food          int64  `json:"food"`
+	Dues          int64  `json:"dues"`
+	CampFees      int64  `json:"campFees"`
+	Equipment     int64  `json:"equipment"`
+	Mileage       int64  `json:"mileage"`
+	TotalExpenses int64  `json:"totalExpenses"`
+	TaxYear       string `json:"taxYear"`
 }
 
 type ExpenseReportResponse struct {
-	Association       string `json:"association"`
-	Food              string `json:"food"`
-	Dues              string `json:"dues"`
-	CampFees          string `json:"campFees"`
-	Equipment         string `json:"equipment"`
-	Mileage           string `json:"mileage"`
-	PayrollDeductions string `json:"payrollDeductions"`
-	TotalExpenses     string `json:"totalExpenses"`
-	TaxYear           string `json:"taxYear"`
+	Association   string `json:"association"`
+	Food          string `json:"food"`
+	Dues          string `json:"dues"`
+	CampFees      string `json:"campFees"`
+	Equipment     string `json:"equipment"`
+	Mileage       string `json:"mileage"`
+	TotalExpenses string `json:"totalExpenses"`
+	TaxYear       string `json:"taxYear"`
 }
 
 type AccountsReceivableReport struct {
