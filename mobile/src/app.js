@@ -17,7 +17,8 @@ import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
-import {createOfficialText,smsPhone} from './official-text.js';
+import {createOfficialText,officialContactLookup,smsPhone} from './official-text.js';
+import {Capacitor,registerPlugin} from '@capacitor/core';
 
 const $=id=>document.getElementById(id),
  currency=n=>new Intl.NumberFormat('en-US',{
@@ -51,6 +52,7 @@ async function loadOfficialDirectory(){
 async function refreshOfficialFilter(current){
  const officials=await loadOfficialDirectory();
  if(current===generation)gameFilters.updateOfficials(officials);
+ return officials;
 }
 const officialText=createOfficialText($('official-text-dialog'),loadOfficialDirectory);
 
@@ -166,7 +168,39 @@ function message(text){
  $('message').textContent=text;
 }
 
-function render(games){
+const phoneDialer=registerPlugin('PhoneDialer');
+
+function appendContactActions(line, person, game) {
+ if(!person?.phone)return;
+ const actions=document.createElement('span');
+ actions.className='contact-actions';
+ const text=document.createElement('button');
+ text.type='button';
+ text.setAttribute('aria-label',`Text ${person.name}`);
+ text.title=`Text ${person.name}`;
+ text.innerHTML='<span aria-hidden="true">💬</span>';
+ text.onclick=()=>officialText.openIndividual(person,game);
+
+ const call=document.createElement('a');
+ call.href=`tel:${person.phone}`;
+ call.setAttribute('aria-label',`Call ${person.name}`);
+ call.title=`Call ${person.name}`;
+ call.innerHTML='<span aria-hidden="true">📞</span>';
+ call.onclick=async event=>{
+  if(Capacitor.getPlatform()!=='android')return;
+  event.preventDefault();
+  try{
+   await phoneDialer.open({phone:person.phone});
+  }catch{
+   message('Unable to open the phone dialer.');
+  }
+ };
+ actions.append(text,call);
+ line.append(actions);
+}
+
+function render(games, officials){
+ const findContact=officialContactLookup(officials);
  gameActions.reset(games);
  const totals=summarize(games);
  $('assignments').textContent=totals.assignments;
@@ -208,7 +242,9 @@ function render(games){
 
   for(const official of g.Officials||[]){
    const el=document.createElement('p');
-   el.textContent=`${official.title||''}: ${official.name||'Unassigned'}`;
+   const contact=findContact(official);
+   el.textContent=`${official.title||''}: ${official.name||contact?.name||'Unassigned'}`;
+   appendContactActions(el,contact,g);
    card.append(el);
   }
 
@@ -226,16 +262,10 @@ function render(games){
   if(assignor){
    const assignorLine=document.createElement('p');
    assignorLine.textContent=`Assignor: ${assignor}`;
-   card.append(assignorLine);
-   const phone=smsPhone(g.AssignorPhone);
-   if(phone){
-    const textAssignor=document.createElement('button');
-    textAssignor.type='button';
-    textAssignor.className='secondary';
-    textAssignor.textContent='Text assignor';
-    textAssignor.onclick=()=>officialText.openAssignor({phone,name:assignor});
-    card.append(textAssignor);
+   if(assignor.toLowerCase()!=='unassigned'){
+    appendContactActions(assignorLine,{name:assignor,phone:smsPhone(g.AssignorPhone)});
    }
+   card.append(assignorLine);
   }
 
   gameActions.decorate(card,g);
@@ -324,16 +354,18 @@ async function load(created = []){
   const catalog=await loadCatalog();
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);
-  render(r.data);
+  let officialDirectoryFailed=false;
+  const officials=await refreshOfficialFilter(current).catch(()=>{
+   officialDirectoryFailed=true;
+   return [];
+  });
+  if(current!==generation)return;
+  render(r.data,officials);
   if(Array.isArray(created)&&created.length){
    message(`Added ${created.join(" and ")}. ${r.data.length?"See the filtered results below.":"No games match these filters yet."}`);
   }
-  await Promise.all([
-   loadPendingCounts(current),
-   refreshOfficialFilter(current).catch(()=>{
-    if(current===generation)message('Unable to load the Official filter. Tap Refresh to retry.');
-   })
-  ]);
+  if(officialDirectoryFailed)message('Unable to load official contacts or the Official filter. Tap Refresh to retry.');
+  await loadPendingCounts(current);
  }catch(error){
   if(current===generation){
    gameActions.reset();
@@ -436,5 +468,4 @@ globalThis.addEventListener(sessionEndedEvent,()=>{
 });
 
 // Restore only inside a native build. Browser mode never reads or stores tokens.
-import {Capacitor} from '@capacitor/core';
 if(Capacitor.isNativePlatform())load();
