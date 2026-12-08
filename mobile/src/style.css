@@ -29,3 +29,17 @@ header .app-version{display:block;font-size:.8rem;letter-spacing:normal;color:#a
 #official-text-dialog textarea { display: block; width: 100%; font: inherit; resize: vertical; }
 #official-text-dialog p { margin: 0; }
 #official-text-dialog p:empty { display: none; }
+
+.contact-actions { display: inline-flex; gap: 4px; margin-inline-start: 6px; vertical-align: middle; }
+.contact-actions button, .contact-actions a {
+ display: inline-grid;
+ place-items: center;
+ min-width: 44px;
+ min-height: 44px;
+ padding: 0;
+ border-radius: 8px;
+ background: #e1ecef;
+ color: #143c50;
+ text-decoration: none;
+}
+.contact-actions a:focus-visible { outline: 3px solid #e1a62a; outline-offset: 3px; }
