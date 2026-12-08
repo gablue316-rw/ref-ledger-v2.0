@@ -54,18 +54,23 @@ func createMobileSession(ctx context.Context, identity mobileauth.Identity, user
 	if _, err := rand.Read(secret); err != nil {
 		return mobileSessionResponse{}, err
 	}
+	timeout, err := database.SessionIdleTimeout(ctx)
+	if err != nil {
+		log.Printf("Unable to resolve Android session idle timeout: %v", err)
+		return mobileSessionResponse{}, err
+	}
 	now := time.Now()
 	res := mobileSessionResponse{
 		SessionID:    uuid.New().String(),
 		SessionToken: base64.RawURLEncoding.EncodeToString(secret),
-		ExpiresAt:    now.Add(sessionDuration),
+		ExpiresAt:    now.Add(timeout),
 	}
-	_, err := mobileSessions().InsertOne(ctx, bson.M{
+	_, err = mobileSessions().InsertOne(ctx, bson.M{
 		"sessionId": res.SessionID, "targetId": uuid.New().String(), "type": mobileSessionType, "platform": "android",
 		"username": user.Username, "tenantId": user.TenantID, "role": user.Role,
 		"issuer": identity.Issuer, "subject": identity.Subject,
 		"mobileTokenHash": hashMobileSessionToken(res.SessionToken),
-		"createdAt":       now, "lastActivityAt": now, "expiresAt": res.ExpiresAt,
+		"createdAt":       now, "lastActivityAt": now, "expiresAt": res.ExpiresAt, "idleTimeoutMillis": timeout.Milliseconds(),
 	})
 	if err != nil {
 		return mobileSessionResponse{}, err
@@ -92,7 +97,7 @@ func recordMobileActivity(ctx context.Context, user model.User) {
 	filter := bson.M{"_id": bson.D{{Key: "type", Value: "mobileActivity"}, {Key: "tenantId", Value: user.TenantID}, {Key: "username", Value: user.Username}}}
 	update := bson.M{
 		"$set": bson.M{"tenantId": user.TenantID, "username": user.Username, "platform": "android"},
-		"$max": bson.M{"expiresAt": time.Now().Add(sessionDuration)},
+		"$max": bson.M{"expiresAt": time.Now().Add(15 * time.Minute)},
 	}
 	_, err := sessions.UpdateOne(ctx, filter, update, options.Update().SetUpsert(true))
 	if mongo.IsDuplicateKeyError(err) {
@@ -100,6 +105,15 @@ func recordMobileActivity(ctx context.Context, user model.User) {
 	}
 	if err != nil {
 		log.Printf("Unable to record mobile activity: %v", err)
+	}
+}
+
+// Older Android versions wrote a rolling expiresAt before the server enforced
+// the absolute limit with createdAt. Honor that limit until issuing idle sessions.
+func mobileSessionIdleFilter(now time.Time) bson.A {
+	return bson.A{
+		bson.M{"idleTimeoutMillis": bson.M{"$exists": true}},
+		bson.M{"createdAt": bson.M{"$gt": now.Add(-15 * time.Minute)}},
 	}
 }
 
@@ -114,13 +128,21 @@ func requireMobileSession(ctx context.Context, r *http.Request, identity mobilea
 		return errMobileSessionRequired
 	}
 	now := time.Now()
-	err := mobileSessions().FindOneAndUpdate(ctx, bson.M{
+	filter := database.ActiveSessionFilter(bson.M{
 		"type": mobileSessionType, "mobileTokenHash": hashMobileSessionToken(token),
 		"issuer": identity.Issuer, "subject": identity.Subject,
 		"tenantId": user.TenantID, "username": user.Username,
-		"expiresAt": bson.M{"$gt": now}, "createdAt": bson.M{"$gt": now.Add(-sessionDuration)},
-	}, bson.M{"$set": bson.M{"lastActivityAt": now, "role": user.Role}},
-		options.FindOneAndUpdate().SetProjection(bson.M{"_id": 1})).Err()
+		"$or": mobileSessionIdleFilter(now),
+	}, now)
+	var err error
+	if r.URL.Path == "/api/mobile/announcements/current" {
+		err = mobileSessions().FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+	} else {
+		update := database.SessionActivityUpdate(now)
+		update = append(update, bson.D{{Key: "$set", Value: bson.M{"role": bson.M{"$literal": user.Role}}}})
+		err = mobileSessions().FindOneAndUpdate(ctx, filter, update,
+			options.FindOneAndUpdate().SetProjection(bson.M{"_id": 1})).Err()
+	}
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return errMobileSessionRequired
 	}

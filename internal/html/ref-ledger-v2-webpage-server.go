@@ -6048,19 +6048,26 @@ func ValidateLogin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-const sessionDuration = 15 * time.Minute
-
 func createWebSession(w http.ResponseWriter, r *http.Request, user model.User, secure bool) error {
+	timeout, err := database.SessionIdleTimeout(r.Context())
+	if err != nil {
+		log.Printf("Unable to resolve web session idle timeout: %v", err)
+		return err
+	}
 	sessionID := uuid.New().String()
+	now := time.Now()
 
 	session := model.Session{
-		Client:    "web",
-		SessionID: sessionID,
-		TargetID:  uuid.New().String(),
-		Username:  user.Username,
-		TenantID:  user.TenantID,
-		ExpiresAt: time.Now().Add(sessionDuration),
-		Role:      user.Role,
+		Client:            "web",
+		SessionID:         sessionID,
+		TargetID:          uuid.New().String(),
+		Username:          user.Username,
+		TenantID:          user.TenantID,
+		ExpiresAt:         now.Add(timeout),
+		CreatedAt:         now,
+		LastActivityAt:    now,
+		IdleTimeoutMillis: timeout.Milliseconds(),
+		Role:              user.Role,
 	}
 
 	sessions := database.Client.Database(database.GetMongoDbName()).Collection("sessions")
@@ -6079,7 +6086,6 @@ func createWebSession(w http.ResponseWriter, r *http.Request, user model.User, s
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   secure,
-		MaxAge:   int(sessionDuration.Seconds()),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -7518,8 +7524,8 @@ func authRequired(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		session, authenticated := authenticatedSession(r)
-		if !authenticated {
+		session, err := database.TouchWebSession(r)
+		if err != nil {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return

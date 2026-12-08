@@ -131,7 +131,7 @@ func announcementSessionFilter() bson.M {
 		"_id.type": bson.M{"$ne": "mobileActivity"},
 		"$or": bson.A{
 			bson.M{"type": bson.M{"$exists": false}},
-			bson.M{"type": mobileSessionType, "createdAt": bson.M{"$gt": time.Now().Add(-sessionDuration)}},
+			bson.M{"type": mobileSessionType, "$or": mobileSessionIdleFilter(time.Now())},
 		},
 	}
 }
@@ -331,10 +331,18 @@ func webAnnouncementRecipient(r *http.Request) resolveRecipient {
 		if err != nil || cookie.Value == "" {
 			return announcementRecipient{}, errAnnouncementSessionEnd
 		}
-		filter := database.WebSessionFilter(cookie.Value)
-		filter["expiresAt"] = bson.M{"$gt": time.Now()}
+		filter := database.ActiveSessionFilter(database.WebSessionFilter(cookie.Value), time.Now())
 		var session model.Session
-		if err := mobileSessions().FindOne(ctx, filter).Decode(&session); err != nil {
+		if r.Method == http.MethodPost {
+			var updated *model.Session
+			updated, err = database.TouchWebSession(r.WithContext(ctx))
+			if err == nil {
+				session = *updated
+			}
+		} else {
+			err = mobileSessions().FindOne(ctx, filter).Decode(&session)
+		}
+		if err != nil {
 			if errors.Is(err, mongo.ErrNoDocuments) {
 				return announcementRecipient{}, errAnnouncementSessionEnd
 			}
@@ -348,7 +356,12 @@ func webAnnouncementRecipient(r *http.Request) resolveRecipient {
 		if err != nil {
 			return announcementRecipient{}, errAnnouncementSessionEnd
 		}
-		return announcementRecipient{TenantID: session.TenantID, UserID: userID, Username: session.Username, TargetID: target, SignedInAt: session.ExpiresAt.Add(-sessionDuration)}, nil
+		signedInAt := session.CreatedAt
+		if signedInAt.IsZero() {
+			// Web sessions issued before idle expiry only stored their original deadline.
+			signedInAt = session.ExpiresAt.Add(-15 * time.Minute)
+		}
+		return announcementRecipient{TenantID: session.TenantID, UserID: userID, Username: session.Username, TargetID: target, SignedInAt: signedInAt}, nil
 	}
 }
 
