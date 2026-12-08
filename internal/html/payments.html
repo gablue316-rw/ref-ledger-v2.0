@@ -1132,7 +1132,7 @@ document.addEventListener(
     "DOMContentLoaded",
     function() {
         loadAssociations();
-        loadPaymentExpenseTypes().catch(error => showMessage(error.message, "error"));
+        populatePaymentDeductionTypes(document.getElementById("deductionType"));
         loadCompletedGames();
     }
 );
@@ -1191,15 +1191,16 @@ async function loadAssociations() {
     }
 }
 
-async function loadPaymentExpenseTypes() {
-    const response = await fetch("/api/loadExpenseTypes");
-    if (!response.ok) throw new Error("Failed to load expense types");
-    const types = await response.json();
-    for (const id of ["deductionType", "editPaymentDeductionType"]) {
-        const select = document.getElementById(id);
-        select.replaceChildren(new Option("Select type when deduction is positive", ""));
-        for (const type of types) select.appendChild(new Option(type.expenseType, type.expenseType));
+function populatePaymentDeductionTypes(select, savedType = "") {
+    const types = ["Camp Fees", "Association Dues", "Equipment"];
+    select.replaceChildren(new Option("Select type when deduction is positive", ""));
+    for (const type of types) select.add(new Option(type, type));
+    if (savedType && !types.includes(savedType)) {
+        const legacyOption = new Option(savedType + " (saved on this payment)", savedType);
+        legacyOption.disabled = true;
+        select.add(legacyOption);
     }
+    select.value = savedType;
 }
 
 const paymentForm =
@@ -1325,8 +1326,10 @@ function openEditPayment(payment) {
         const numericDeduction = Number(String(deductionAmount).replace(/[$,\s]/g, "")) || 0;
         originalEditDeductionAmount = numericDeduction;
         document.getElementById("editPaymentDeductionAmount").value = numericDeduction.toFixed(2);
-        document.getElementById("editPaymentDeductionType").value =
-            getPaymentValue(payment, "DeductionType", "deductionType") || "";
+        populatePaymentDeductionTypes(
+            document.getElementById("editPaymentDeductionType"),
+            getPaymentValue(payment, "DeductionType", "deductionType") || ""
+        );
         updateEditExpectedDeposit();
         originalEditGameIds = normalizeGameIds(getPaymentGameIds(payment));
         document.getElementById("editPaymentGameIds").value =

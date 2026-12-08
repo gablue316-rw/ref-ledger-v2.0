@@ -242,14 +242,14 @@ func emailReportTable(req EmailReportRequest, data interface{}) (emailPDFTable, 
 	switch req.ReportType {
 	case "financial":
 		table.title = "Financial Report"
-		table.note = "Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes reflects those deductions."
-		table.columns = []emailPDFColumn{c("Association", "association", "", 45), c("Earnings Before Payroll Deductions", "grossIncome", "money", 62), c("Total Expenses", "totalExpenses", "money", 48), c("Net Income Before Taxes", "netIncome", "money", 60), c("Total Mileage", "totalMileage", "number", 48)}
+		table.note = "Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings."
+		table.columns = []emailPDFColumn{c("Association", "association", "", 45), c("Earnings Before Payroll Deductions", "grossIncome", "money", 62), c("Total Expenses", "totalExpenses", "money", 48), c("Net Income Before Taxes", "netIncome", "money", 60)}
 	case "revenue":
 		table.title = "Revenue Report"
 		table.columns = []emailPDFColumn{c("Association", "association", "", 35), c("Number of Games", "numOfGames", "number", 26), c("Total Game Fees", "totGameFees", "money", 36), c("Total Travel Pay", "totTravelPay", "money", 33), c("Gross Earnings", "grossRevenue", "money", 36), c("Total Assignor Fees", "totAssignorFees", "money", 35), c("Payroll Deductions", "payrollDeductions", "money", 38), c("Net Revenue", "netRevenue", "money", 34)}
 	case "expense":
 		table.title = "Expense Report"
-		table.columns = []emailPDFColumn{c("Association", "association", "", 35), c("Food", "food", "money", 30), c("Dues", "dues", "money", 28), c("Camp Fees", "campFees", "money", 33), c("Equipment", "equipment", "money", 34), c("Payroll Deductions", "payrollDeductions", "money", 40), c("Total Expenses", "totalExpenses", "money", 40), c("Mileage", "mileage", "number", 33)}
+		table.columns = []emailPDFColumn{c("Association", "association", "", 35), c("Food", "food", "money", 30), c("Dues", "dues", "money", 28), c("Camp Fees", "campFees", "money", 33), c("Equipment", "equipment", "money", 34), c("Total Expenses", "totalExpenses", "money", 40), c("Mileage", "mileage", "number", 33)}
 	case "accounts-receivable":
 		table.title = "Accounts Receivable Report"
 		table.columns = []emailPDFColumn{c("Association", "association", "", 50), c("Game IDs", "gameIds", "", 155), c("Accounts Receivable", "accountsReceivable", "money", 62)}

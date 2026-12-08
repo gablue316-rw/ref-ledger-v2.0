@@ -66,6 +66,62 @@ h2 {
     align-items: start;
 }
 
+#assignorAssociation {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    background: white;
+    font-size: 14px;
+}
+
+#assignorForm {
+    container-type: inline-size;
+}
+
+#assignorControls {
+    border: 0;
+    min-width: 0;
+}
+
+.assignor-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+    align-items: end;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.assignor-row .field {
+    margin-bottom: 0;
+}
+
+.btn-outline {
+    background: white;
+    color: #1d4f91;
+    border: 1px solid #cbd5e1;
+}
+
+#assignorStatus:empty {
+    display: none;
+}
+
+#assignorStatus {
+    margin-top: 12px;
+}
+
+@container (max-width: 360px) {
+    .assignor-row {
+        grid-template-columns: minmax(0, 1fr);
+        padding-bottom: 12px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .assignor-row .btn {
+        justify-self: start;
+    }
+}
+
 .row {
     display: flex;
     gap: 16px;
@@ -563,75 +619,100 @@ input:focus-visible {
             </section>
 
             <div class="workspace">
-                <section class="form-card">
-                    <h2>
-                        Enter an Association
-                    </h2>
-                    <p class="help">
-                        Add a new association. Use the registry edit icon to update an existing association.
-                    </p>
-                    <form id="associationForm">
-                        <div id="entryFields">
+                <div>
+                    <section class="form-card">
+                        <h2>
+                            Enter an Association
+                        </h2>
+                        <p class="help">
+                            Add a new association. Use the registry edit icon to update an existing association.
+                        </p>
+                        <form id="associationForm">
+                            <div id="entryFields">
+                            </div>
+                            <div class="buttons">
+                                <button class="btn green" id="addBtn" type="submit">
+                                    <i aria-hidden="true" class="fa-solid fa-plus">
+                                    </i>
+                                    Add Association
+                                </button>
+                                <button class="btn red" type="reset">
+                                    Clear
+                                </button>
+                            </div>
+                        </form>
+
+                    </section>
+
+                    <section class="form-card">
+                        <h2>
+                            Find an Association
+                        </h2>
+                        <p class="help">
+                            Search by exact Association ID or part of an association name, contact name, or assignor name.
+                        </p>
+                        <form id="findForm">
+                            <div class="field">
+                                <label for="findId">
+                                    Association ID
+                                </label>
+                                <input id="findId" type="text"/>
+                            </div>
+                            <div class="field">
+                                <label for="findName">
+                                    Association Name
+                                </label>
+                                <input id="findName" type="text"/>
+                            </div>
+                            <div class="field">
+                                <label for="findContact">
+                                    Contact Name
+                                </label>
+                                <input id="findContact" type="text"/>
+                            </div>
+                            <div class="field">
+                                <label for="findAssignor">
+                                    Assignor
+                                </label>
+                                <input id="findAssignor" type="text" placeholder="Enter all or part of an assignor name"/>
+                            </div>
+                            <div class="buttons">
+                                <button class="btn blue" type="submit">
+                                    Search Associations
+                                </button>
+                                <button class="btn" id="showAllBtn" type="button">
+                                    Show All Associations (Ignore Filters)
+                                </button>
+                                <button class="btn red" id="clearFiltersBtn" type="button">
+                                    Clear Filters
+                                </button>
+                            </div>
+                        </form>
+
+                    </section>
+
+                </div>
+                <section class="form-card" aria-labelledby="assignorTitle">
+                    <h2 id="assignorTitle">Assignors</h2>
+                    <p class="help">Select an association to manage its assignors. Existing game assignments keep their saved names.</p>
+                    <form id="assignorForm">
+                        <div class="field">
+                            <label for="assignorAssociation">Association</label>
+                            <select id="assignorAssociation">
+                                <option value="">Select an association</option>
+                            </select>
                         </div>
-                        <div class="buttons">
-                            <button class="btn green" id="addBtn" type="submit">
-                                <i aria-hidden="true" class="fa-solid fa-plus">
-                                </i>
-                                Add Association
-                            </button>
-                            <button class="btn red" type="reset">
-                                Clear
-                            </button>
-                        </div>
+                        <fieldset id="assignorControls" aria-label="Assignor contacts" disabled>
+                            <p id="assignorEmpty" class="help" hidden>No assignors for this association.</p>
+                            <div id="assignorRows"></div>
+                            <div class="buttons">
+                                <button class="btn btn-outline" id="addAssignorBtn" type="button">Add Assignor</button>
+                                <button class="btn green" id="saveAssignorsBtn" type="submit" disabled>Save Assignors</button>
+                                <button class="btn btn-outline" id="reloadAssignorsBtn" type="button">Reload</button>
+                            </div>
+                        </fieldset>
+                        <p id="assignorStatus" role="status"></p>
                     </form>
-
-                </section>
-
-                <section class="form-card">
-                    <h2>
-                        Find an Association
-                    </h2>
-                    <p class="help">
-                        Search by exact Association ID or part of an association name, contact name, or assignor name.
-                    </p>
-                    <form id="findForm">
-                        <div class="field">
-                            <label for="findId">
-                                Association ID
-                            </label>
-                            <input id="findId" type="text"/>
-                        </div>
-                        <div class="field">
-                            <label for="findName">
-                                Association Name
-                            </label>
-                            <input id="findName" type="text"/>
-                        </div>
-                        <div class="field">
-                            <label for="findContact">
-                                Contact Name
-                            </label>
-                            <input id="findContact" type="text"/>
-                        </div>
-                        <div class="field">
-                            <label for="findAssignor">
-                                Assignor
-                            </label>
-                            <input id="findAssignor" type="text" placeholder="Enter all or part of an assignor name"/>
-                        </div>
-                        <div class="buttons">
-                            <button class="btn blue" type="submit">
-                                Search Associations
-                            </button>
-                            <button class="btn" id="showAllBtn" type="button">
-                                Show All Associations (Ignore Filters)
-                            </button>
-                            <button class="btn red" id="clearFiltersBtn" type="button">
-                                Clear Filters
-                            </button>
-                        </div>
-                    </form>
-
                 </section>
 
             </div>
@@ -779,7 +860,6 @@ const labels = ['Association ID', 'Association Name', 'Contact Name', 'Contact N
 let associations = [],
     visible = [],
     selected = new Set(),
-    editingId = null,
     busy = false,
     preview = [],
     fileRevision = 0;
@@ -799,29 +879,34 @@ function fieldControls(container, prefix) {
         div.append(label, input);
         $(container).append(div);
     });
-    const group = document.createElement('fieldset');
-    const legend = document.createElement('legend');
-    legend.textContent = 'Assignors';
-    const list = document.createElement('div');
-    list.id = prefix + 'assignorContacts';
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'btn';
-    add.textContent = 'Add assignor';
-    add.onclick = () => appendAssignor(list).focus();
-    group.append(legend);
-    if (prefix === 'edit_') {
-        const help = document.createElement('p');
-        help.textContent = 'Clear a phone field to remove just the number. Removing or renaming an assignor leaves existing game assignments as saved.';
-        group.append(help);
-    }
-    group.append(list, add);
-    $(container).append(group);
 }
 
-function appendAssignor(list, entry = {}) {
+let assignorAssociation = null;
+let assignorDirty = false;
+let assignorSaving = false;
+
+function updateAssignorControls() {
+    $('assignorControls').disabled = !assignorAssociation || assignorSaving;
+    $('assignorAssociation').disabled = assignorSaving;
+    $('saveAssignorsBtn').disabled = !assignorDirty;
+    $('assignorEmpty').hidden = !assignorAssociation || $('assignorRows').childElementCount > 0;
+}
+
+function assignorStatus(text, error = false) {
+    $('assignorStatus').textContent = text;
+    $('assignorStatus').className = error ? 'error' : '';
+}
+
+function assignorsChanged() {
+    assignorDirty = true;
+    updateAssignorControls();
+}
+
+function appendAssignor(entry = {}) {
     const row = document.createElement('div');
+    row.className = 'assignor-row';
     const nameLabel = document.createElement('label');
+    nameLabel.className = 'field';
     nameLabel.textContent = 'Assignor name';
     const name = document.createElement('input');
     name.required = true;
@@ -829,6 +914,7 @@ function appendAssignor(list, entry = {}) {
     name.value = entry.name ?? '';
     nameLabel.append(name);
     const phoneLabel = document.createElement('label');
+    phoneLabel.className = 'field';
     phoneLabel.textContent = 'Phone (optional)';
     const phone = document.createElement('input');
     phone.type = 'tel';
@@ -837,19 +923,118 @@ function appendAssignor(list, entry = {}) {
     phoneLabel.append(phone);
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.textContent = 'Remove assignor';
+    remove.className = 'btn btn-outline';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove assignor');
     remove.onclick = () => {
         row.remove();
-        list.nextElementSibling.focus();
+        assignorsChanged();
+        $('addAssignorBtn').focus();
     };
     row.append(nameLabel, phoneLabel, remove);
-    list.append(row);
+    $('assignorRows').append(row);
     return name;
 }
 
+function populateAssignorOptions() {
+    const select = $('assignorAssociation');
+    select.replaceChildren(new Option('Select an association', ''));
+    for (const a of associations) {
+        select.add(new Option(a.name ? a.name + ' (' + a.id + ')' : a.id, a.id));
+    }
+    const id = assignorAssociation?.id || '';
+    if (id && !associations.some(a => a.id === id)) {
+        select.add(new Option(id + ' (unavailable)', id));
+    }
+    select.value = id;
+}
+
+function syncAssignorOptions() {
+    if (assignorAssociation && !assignorDirty && !assignorSaving) {
+        showAssignors(assignorAssociation.id);
+    } else {
+        populateAssignorOptions();
+    }
+}
+
+function showAssignors(id) {
+    assignorAssociation = associations.find(a => a.id === id) || null;
+    assignorDirty = false;
+    $('assignorRows').replaceChildren();
+    assignorAssociation?.assignorContacts.forEach(appendAssignor);
+    populateAssignorOptions();
+    updateAssignorControls();
+    assignorStatus('');
+}
+
+function canDiscardAssignors() {
+    return !assignorDirty || window.confirm('Discard unsaved assignor changes?');
+}
+
+$('assignorAssociation').onchange = event => {
+    if (canDiscardAssignors()) {
+        showAssignors(event.target.value);
+    } else {
+        event.target.value = assignorAssociation.id;
+    }
+};
+$('assignorRows').addEventListener('input', assignorsChanged);
+$('addAssignorBtn').onclick = () => {
+    appendAssignor().focus();
+    assignorsChanged();
+};
+$('reloadAssignorsBtn').onclick = async () => {
+    if (!canDiscardAssignors()) return;
+    assignorSaving = true;
+    updateAssignorControls();
+    const {id} = assignorAssociation;
+    try {
+        await refresh();
+        showAssignors(id);
+        assignorStatus(assignorAssociation ? 'Assignors reloaded.' : 'This association is no longer available.');
+    } catch (e) {
+        assignorStatus(e.message, true);
+    } finally {
+        assignorSaving = false;
+        updateAssignorControls();
+    }
+};
+$('assignorForm').onsubmit = async event => {
+    event.preventDefault();
+    if (!assignorAssociation || !assignorDirty || assignorSaving || busy) return;
+    const assignorContacts = [...$('assignorRows').children].map(row => {
+        const [name, phone] = row.querySelectorAll('input');
+        return {name: name.value.trim(), phone: phone.value.trim()};
+    });
+    const {id} = assignorAssociation;
+    assignorSaving = true;
+    updateAssignorControls();
+    assignorStatus('');
+    let saved = false;
+    try {
+        await save({...assignorAssociation, assignorContacts}, true);
+        saved = true;
+        assignorDirty = false;
+        await refresh();
+        showAssignors(id);
+        assignorStatus('Assignors saved.');
+    } catch (e) {
+        if (saved) {
+            assignorAssociation = null;
+            populateAssignorOptions();
+            $('assignorRows').replaceChildren();
+            assignorStatus('Assignors saved. Refresh the page to reload the association list.', true);
+        } else {
+            assignorStatus(e.message, true);
+        }
+    } finally {
+        assignorSaving = false;
+        updateAssignorControls();
+    }
+};
+
 fieldControls('entryFields', 'entry_');
 fieldControls('editFields', 'edit_');
-$('associationForm').addEventListener('reset', () => $('entry_assignorContacts').replaceChildren());
 
 function message(text, error = false) {
     $('message').textContent = text;
@@ -862,12 +1047,7 @@ function normalize(a) {
 }
 
 function values(prefix) {
-    const record = Object.fromEntries(fields.map(k => [k, $(prefix + k).value.trim()]));
-    record.assignorContacts = [...$(prefix + 'assignorContacts').children].map(row => {
-        const [name, phone] = row.querySelectorAll('input');
-        return {name: name.value.trim(), phone: phone.value.trim()};
-    });
-    return record;
+    return Object.fromEntries(fields.map(k => [k, $(prefix + k).value.trim()]));
 }
 async function request(url, options) {
     const r = await fetch(url, options);
@@ -1013,6 +1193,7 @@ function render() {
 }
 async function refresh(showRegistry = false) {
     associations = await getAssociations();
+    syncAssignorOptions();
     render();
 
     // Only an explicit search or Show All request opens the registry.
@@ -1023,7 +1204,7 @@ async function refresh(showRegistry = false) {
 $('associationForm').onsubmit = async e => {
     e.preventDefault();
     if (busy) return;
-    const a = values('entry_');
+    const a = {...values('entry_'), assignorContacts: []};
     if (!a.id) {
         message('Enter an Association ID.', true);
         return;
@@ -1034,6 +1215,7 @@ $('associationForm').onsubmit = async e => {
         $('associationForm').reset();
         message(result || 'Association added successfully.');
         await refresh();
+        if (!assignorAssociation) showAssignors(a.id);
     } catch (e) {
         message(e.message, true);
     } finally {
@@ -1074,14 +1256,11 @@ $('clearSelectionBtn').onclick = () => {
     render();
 };
 
-let editingVersion = "";
+let editingAssociation = null;
 function openEditor(a) {
- editingVersion = a.version;
     if (busy) return;
-    editingId = a.id;
+    editingAssociation = a;
     fields.forEach(k => $('edit_' + k).value = a[k]);
-    $('edit_assignorContacts').replaceChildren();
-    a.assignorContacts.forEach(entry => appendAssignor($('edit_assignorContacts'), entry));
     $('editError').textContent = '';
     $('editModal').showModal();
     $('edit_name').focus();
@@ -1093,15 +1272,12 @@ $('editModal').addEventListener('cancel', e => {
 $('editForm').onsubmit = async e => {
     e.preventDefault();
     if (busy) return;
-    const a = values('edit_');
-    a.id = editingId;
- a.version = editingVersion;
+    const a = {...editingAssociation, ...values('edit_'), id: editingAssociation.id};
     busy = true;
     $('saveEditBtn').disabled = true;
     $('cancelEditBtn').disabled = true;
     try {
         const result = await save(a, true);
-        const index = associations.findIndex(x => x.id === editingId);
         await refresh(true);
         render();
         $('editModal').close();
@@ -1157,6 +1333,7 @@ $('confirmDeleteBtn').onclick = async () => {
     $('confirmDeleteBtn').disabled = false;
     $('cancelDeleteBtn').disabled = false;
     $('deleteModal').close();
+    syncAssignorOptions();
     render();
     message(deleted + ' association(s) deleted.' + (errors.length ?
         '\nCould not delete:\n' + errors.join('\n') : ''), errors.length > 0);
@@ -1560,7 +1737,8 @@ async function restoreLastFile() {
 updateFileControls();
 restoreLastFile();
 
-// The registry is loaded when Search Associations or Show All Associations is requested.
+// Load the assignor selector without opening the registry.
+refresh().catch(e => assignorStatus(e.message, true));
         </script>
     </body>
 </html>
