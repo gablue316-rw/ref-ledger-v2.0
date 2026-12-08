@@ -7949,7 +7949,7 @@ func ActivateLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	levels, err := lc.GetLevels(tenantId, false)
+	levels, err := lc.GetLevels(tenantId, false, "")
 	if err != nil {
 		http.Error(w, "Unable to validate the level", http.StatusInternalServerError)
 		return

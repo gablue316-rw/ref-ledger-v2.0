@@ -437,6 +437,10 @@ func GetExpenseRegistry(
 		)
 	}
 
+	sort.SliceStable(expenseRecords, func(i, j int) bool {
+		return utils.ExpenseDate(expenseRecords[i].Date).After(utils.ExpenseDate(expenseRecords[j].Date))
+	})
+
 	return expenseRecords, nil
 }
 
@@ -5088,7 +5092,7 @@ func (lc *LevelsCollection) DeleteWithContext(parentCtx context.Context, levelID
 	return nil
 }
 
-func (lc *LevelsCollection) GetLevels(tenantId string, activeOnly bool, sports ...string) ([]Level, error) {
+func (lc *LevelsCollection) GetLevels(tenantId string, activeOnly bool, sport string) ([]Level, error) {
 
 	ctx := context.TODO()
 
@@ -5096,8 +5100,8 @@ func (lc *LevelsCollection) GetLevels(tenantId string, activeOnly bool, sports .
 		"tenantId": tenantId,
 	}
 
-	if len(sports) > 0 && strings.TrimSpace(sports[0]) != "" {
-		filter["sport"] = strings.TrimSpace(sports[0])
+	if sport = strings.TrimSpace(sport); sport != "" {
+		filter["sport"] = sport
 	}
 
 	if activeOnly {
