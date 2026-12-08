@@ -637,7 +637,8 @@ body {
 .group-text-btn { border: 0; background: transparent; color: #2563eb; padding: 4px; font-size: 18px; cursor: pointer; }
 .group-text-btn:hover { color: #1d4ed8; }
 .group-text-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; border-radius: 3px; }
-.group-text-btn:disabled { opacity: 0.5; cursor: wait; }
+.group-text-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.group-text-btn[aria-busy="true"] { cursor: wait; }
 
 #officialTextDialog {
     width: min(28rem, calc(100% - 2rem));
@@ -2990,6 +2991,9 @@ function renderContactActions(name, phone, role) {
     </span>`;
 }
 
+const minimumGroupTextRecipients = 3;
+const groupTextRequirement = "Group text requires three officials with distinct phone numbers.";
+
 function renderOfficialAssignments(game, findOfficial) {
     const assignments = savedDashboardOfficials(game);
     const names = assignments.map(official => {
@@ -3004,11 +3008,15 @@ function renderOfficialAssignments(game, findOfficial) {
     const recipients = assignments.filter(official =>
         official.name !== "Unassigned" && (official.officialId || official.name));
     if (!recipients.length) return names;
+    const phones = new Set(recipients.map(official =>
+        normalizeTextPhone(findOfficial(official)?.Phone)).filter(Boolean));
+    const canGroupText = phones.size >= minimumGroupTextRecipients;
+    const groupLabel = canGroupText ? "Text this game's officials" : groupTextRequirement;
     const data = escapeOfficialHTML(JSON.stringify(recipients));
     const textGame = escapeOfficialHTML(JSON.stringify({Site: game.Site, Date: game.Date, Time: game.Time}));
     return `<div class="officials-with-text" data-text-game="${textGame}"><div>${names}</div><button type="button"
         class="group-text-btn" data-officials="${data}"
-        title="Text this game's officials" aria-label="Text this game's officials">
+        title="${groupLabel}" aria-label="${groupLabel}" ${canGroupText ? "" : "disabled"}>
         <i class="fa-solid fa-comments" aria-hidden="true"></i></button></div>`;
 }
 
@@ -3090,7 +3098,12 @@ function openOfficialTextComposer(officials, defaultMessage, title = "Text offic
         selectAll.checked = available.length > 0 && selectedCount === available.length;
         selectAll.indeterminate = selectedCount > 0 && selectedCount < available.length;
         count.textContent = `${message.value.length}/${message.maxLength}`;
-        send.disabled = !selectedCount || !message.value.trim() || message.value.length > message.maxLength;
+        const phoneCount = new Set(selected().map(checkbox => checkbox.value)).size;
+        const groupTooSmall = phoneCount > 1 && phoneCount < minimumGroupTextRecipients;
+        document.getElementById("officialTextGroupHint").textContent = groupTooSmall
+            ? "Select one official or at least three officials with distinct phone numbers."
+            : "";
+        send.disabled = !phoneCount || groupTooSmall || !message.value.trim() || message.value.length > message.maxLength;
     };
     selectAll.onchange = () => {
         for (const checkbox of available) checkbox.checked = selectAll.checked;
@@ -3122,6 +3135,7 @@ async function openOfficialsGroupText(button) {
     if (button.disabled) return;
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
+    let canGroupText = true;
     try {
         const assignments = JSON.parse(button.dataset.officials);
         let directory = null;
@@ -3153,8 +3167,12 @@ async function openOfficialsGroupText(button) {
             throw new Error("Unable to load all officials' contact information. Please try again.");
         }
         const officials = results.map(result => result.value);
-        if (!officials.some(official => official.phone)) {
-            showMessage("No officials assigned to this game have a valid phone number.", "info");
+        const phones = new Set(officials.map(official => official.phone).filter(Boolean));
+        if (phones.size < minimumGroupTextRecipients) {
+            canGroupText = false;
+            button.title = groupTextRequirement;
+            button.setAttribute("aria-label", groupTextRequirement);
+            showMessage(groupTextRequirement, "info");
             return;
         }
         const game = JSON.parse(button.closest(".officials-with-text").dataset.textGame);
@@ -3162,7 +3180,7 @@ async function openOfficialsGroupText(button) {
     } catch (error) {
         showMessage(error.message || "Unable to open the group text message.", "error");
     } finally {
-        button.disabled = false;
+        button.disabled = !canGroupText;
         button.removeAttribute("aria-busy");
     }
 }
@@ -3928,6 +3946,7 @@ function clearFilters() {
         <textarea id="officialTextMessage" name="message" rows="5" maxlength="500"
             aria-describedby="officialTextCount" autofocus required></textarea>
         <p id="officialTextCount"></p>
+        <p id="officialTextGroupHint" role="status"></p>
         <div class="official-text-actions">
             <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
             <button type="submit" class="btn" name="send">Send</button>

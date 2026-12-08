@@ -17,7 +17,7 @@ import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
-import {createOfficialText,officialContactLookup,smsPhone} from './official-text.js';
+import {createOfficialText,groupTextRequirement,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
 import {Capacitor,registerPlugin} from '@capacitor/core';
 
 const $=id=>document.getElementById(id),
@@ -250,12 +250,18 @@ function render(games, officials){
 
   const assigned=(g.Officials??[]).filter(official=>official.officialId);
   if(assigned.length){
-   const textOfficials=document.createElement('button');
-   textOfficials.type='button';
-   textOfficials.className='secondary';
-   textOfficials.textContent='Text officials';
-   textOfficials.onclick=()=>officialText.open(g,assigned);
-   card.append(textOfficials);
+   const {recipients}=textRecipientsFromContacts(assigned,findContact);
+   const actions=document.createElement('span');
+   actions.className='contact-actions';
+   const groupText=document.createElement('button');
+   groupText.type='button';
+   groupText.disabled=recipients.length<minimumGroupTextRecipients;
+   groupText.title=groupText.disabled?groupTextRequirement:'Group text officials';
+   groupText.setAttribute('aria-label',groupText.title);
+   groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
+   groupText.onclick=()=>officialText.open(g,assigned);
+   actions.append(groupText);
+   card.append(actions);
   }
 
   const assignor=String(g.Assignor??'').trim();

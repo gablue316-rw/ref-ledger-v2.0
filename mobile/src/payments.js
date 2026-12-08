@@ -27,6 +27,19 @@ function normalizedGameIds(value){
  return ids.filter(Number.isSafeInteger);
 }
 
+const paymentDeductionTypes = ['Camp Fees', 'Association Dues', 'Equipment'];
+
+function populatePaymentDeductionTypes(select, savedType = '') {
+ select.replaceChildren(new Option('Select type when deduction is positive', ''));
+ for (const type of paymentDeductionTypes) select.add(new Option(type, type));
+ if (savedType && !paymentDeductionTypes.includes(savedType)) {
+  const legacyOption = new Option(savedType + ' (saved on this payment)', savedType);
+  legacyOption.disabled = true;
+  select.add(legacyOption);
+ }
+ select.value = savedType;
+}
+
 export function createPayments(root){
  root.innerHTML=`
   <section class="mobile-panel">
@@ -83,7 +96,7 @@ export function createPayments(root){
  const editDialog=root.querySelector('#mobile-payment-edit-dialog');
  const editForm=root.querySelector('#mobile-payment-edit-form');
  const editMessage=root.querySelector('#mobile-payment-edit-message');
- let canWrite=false,busy=false,games=[],expenseTypes=[],initialized=false;
+ let canWrite=false,busy=false,games=[],initialized=false;
  let editVersion='',editOriginalAssociation='';
  const url=path=>new URL(path,config.apiBase).href;
  const setMessage=(element,text,type='')=>{element.textContent=text;element.className=`mobile-message${type?` mobile-${type}`:''}`;};
@@ -203,7 +216,7 @@ export function createPayments(root){
   editForm.elements.namedItem('taxYear').value=String(valueOf(payment,'TaxYear','taxYear','Taxyear'));
   editForm.elements.namedItem('amount').value=String(Number(valueOf(payment,'PaymentAmt','paymentAmt','Amount','amount'))||0);
   editForm.elements.namedItem('deductionAmount').value=String(Number(valueOf(payment,'DeductionAmount','deductionAmount'))||0);
-  editForm.elements.namedItem('deductionType').value=String(valueOf(payment,'DeductionType','deductionType')||'');
+  populatePaymentDeductionTypes(editForm.elements.namedItem('deductionType'), String(valueOf(payment,'DeductionType','deductionType')||''));
   const ids=valueOf(payment,'GameIds','GameIDs','gameIds','gameids');
   editForm.elements.namedItem('gameIds').value=Array.isArray(ids)?ids.join(', '):String(ids||'');
   editForm.dataset.index=String(index);editMessage.textContent='';editDialog.showModal();
@@ -227,23 +240,16 @@ export function createPayments(root){
   if(busy)return;
   busy=true;setMessage(message,'Loading payments…');root.querySelectorAll('button').forEach(button=>button.disabled=true);
   try{
-   const [catalogResponse,typesResponse,gamesResponse]=await Promise.all([
-    apiRequest(url('/api/mobile/catalog')),apiRequest(url('/api/mobile/expense-types')),
+   const [catalogResponse,gamesResponse]=await Promise.all([
+    apiRequest(url('/api/mobile/catalog')),
     apiGet(`${url('/api/mobile/dashboard')}?status=Completed`)
    ]);
    if(catalogResponse.status!==200)throw new Error(responseError(catalogResponse));
-   if(typesResponse.status!==200)throw new Error(responseError(typesResponse));
    const associations=(catalogResponse.data.associations||[]).map(item=>item.id).filter(Boolean);
    addOptions(form.elements.namedItem('association'),associations,'Select association');
    addOptions(filterForm.elements.namedItem('association'),associations,'All associations');
-   expenseTypes=(Array.isArray(typesResponse.data)?typesResponse.data:[]).map(type=>type.expenseType??type.ExpenseType??type.name??type.Name).filter(Boolean);
-   const typeSelect=form.elements.namedItem('deductionType');
-   const editType=editForm.elements.namedItem('deductionType');
-   for(const select of [typeSelect,editType]){
-    const previous=select.value;select.replaceChildren(new Option('Select type when deduction is positive',''));
-    for(const type of expenseTypes)select.add(new Option(type,type));
-    select.value=previous;
-   }
+   const deductionType=form.elements.namedItem('deductionType');
+   populatePaymentDeductionTypes(deductionType, deductionType.value);
    if(gamesResponse.status===200&&Array.isArray(gamesResponse.data))games=gamesResponse.data;
    else if(gamesResponse.status===404&&gamesResponse.data?.message==='No games were found matching your search criteria.')games=[];
    else throw new Error(responseError(gamesResponse));
