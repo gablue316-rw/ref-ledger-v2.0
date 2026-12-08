@@ -3,6 +3,8 @@ import {Capacitor, registerPlugin} from '@capacitor/core';
 const smsComposer = registerPlugin('SmsComposer');
 const phonePattern = /^\+[1-9]\d{7,14}$/;
 const textLimit = 500;
+export const minimumGroupTextRecipients = 3;
+export const groupTextRequirement = "Group text requires three officials with distinct phone numbers.";
 
 export function smsPhone(value) {
  const raw = String(value ?? '').trim();
@@ -34,7 +36,10 @@ export function officialContactLookup(directory) {
 }
 
 export function officialTextRecipients(assignments, directory) {
- const findContact = officialContactLookup(directory);
+ return textRecipientsFromContacts(assignments, officialContactLookup(directory));
+}
+
+export function textRecipientsFromContacts(assignments, findContact) {
  const recipients = new Map();
  let missing = 0;
  for (const assignment of assignments) {
@@ -169,13 +174,14 @@ export function createOfficialText(dialog, loadOfficials) {
     if (current !== request || !dialog.open) return;
     const result = officialTextRecipients(assignments, directory);
     recipients = result.recipients;
-    if (recipients.length) {
+    if (recipients.length < minimumGroupTextRecipients) {
+     recipients = [];
+     status.textContent = groupTextRequirement;
+    } else {
      for (const person of recipients) recipient.add(new Option(person.name, person.phone));
      status.textContent = result.missing
       ? `Officials without a valid phone number: ${result.missing}.`
       : '';
-    } else {
-     status.textContent = 'No assigned officials have a valid phone number.';
     }
     update();
    } catch {
