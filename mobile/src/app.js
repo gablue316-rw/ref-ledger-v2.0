@@ -7,6 +7,7 @@ import {changeGameStatuses} from './game-status.js';
 import {createGameActions} from './game-actions.js';
 import {bulkGames} from './game-bulk.js';
 import {editGame} from './game-editor.js';
+import {responseError} from './game-data.js';
 import { Browser } from '@capacitor/browser';
 import {login, logout, apiGet, apiRequest, registerAccount, sessionEndedEvent} from './auth.js';
 import {createAnnouncementBanner,startAnnouncementLoop,announcementURL} from './announcements.js';
@@ -17,6 +18,7 @@ import {createReports} from './reports.js';
 import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
+import {appendGameEmailButton,closeGameEmail,openGameEmail} from '../../internal/html/components/game-email.js';
 import {createOfficialText,groupTextRequirement,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
 import {Capacitor,registerPlugin} from '@capacitor/core';
 
@@ -149,6 +151,7 @@ async function loadPendingCounts(current){
 function clearDashboard() {
  announcements.stop();
  officialText.close();
+ closeGameEmail();
  ++generation;
  showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
@@ -199,6 +202,23 @@ function appendContactActions(line, person, game) {
  line.append(actions);
 }
 
+async function mobileGameEmailRequest(query, method, payload){
+ const url=new URL('/api/mobile/game-email',config.apiBase);
+ url.search=query.toString();
+ const response=await apiRequest(url.href,method,payload,{},35000);
+ if(response.status<200||response.status>=300){
+  throw new Error(response.data?.error||responseError(response));
+ }
+ return response.data;
+}
+
+function addGameEmail(container,game,kind,label,officialId=''){
+ if(!canWrite)return;
+ appendGameEmailButton(container,label,()=>openGameEmail(
+  {id:String(game.GameId),association:game.Association},kind,officialId,mobileGameEmailRequest
+ ),kind==='officials');
+}
+
 function render(games, officials){
  const findContact=officialContactLookup(officials);
  gameActions.reset(games);
@@ -245,6 +265,11 @@ function render(games, officials){
    const contact=findContact(official);
    el.textContent=`${official.title||''}: ${official.name||contact?.name||'Unassigned'}`;
    appendContactActions(el,contact,g);
+   if(official.officialId&&canWrite){
+    const emailAction=document.createElement('span');emailAction.className='contact-actions';
+    addGameEmail(emailAction,g,'official',`Email ${official.name||contact?.name||'official'}`,String(official.officialId));
+    el.append(emailAction);
+   }
    card.append(el);
   }
 
@@ -261,6 +286,7 @@ function render(games, officials){
    groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
    groupText.onclick=()=>officialText.open(g,assigned);
    actions.append(groupText);
+   addGameEmail(actions,g,'officials','Email group of officials');
    card.append(actions);
   }
 
@@ -270,6 +296,11 @@ function render(games, officials){
    assignorLine.textContent=`Assignor: ${assignor}`;
    if(assignor.toLowerCase()!=='unassigned'){
     appendContactActions(assignorLine,{name:assignor,phone:smsPhone(g.AssignorPhone)});
+    if(canWrite){
+     const emailAction=document.createElement('span');emailAction.className='contact-actions';
+     addGameEmail(emailAction,g,'assignor',`Email ${assignor}`);
+     assignorLine.append(emailAction);
+    }
    }
    card.append(assignorLine);
   }

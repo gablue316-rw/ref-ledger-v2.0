@@ -86,7 +86,7 @@ h2 {
 
 .assignor-row {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 2fr) auto;
     align-items: end;
     gap: 8px;
     margin-bottom: 12px;
@@ -110,7 +110,7 @@ h2 {
     margin-top: 12px;
 }
 
-@container (max-width: 360px) {
+@container (max-width: 480px) {
     .assignor-row {
         grid-template-columns: minmax(0, 1fr);
         padding-bottom: 12px;
@@ -921,6 +921,14 @@ function appendAssignor(entry = {}) {
     phone.maxLength = 50;
     phone.value = entry.phone ?? '';
     phoneLabel.append(phone);
+    const emailLabel = document.createElement('label');
+    emailLabel.className = 'field';
+    emailLabel.textContent = 'Email (optional)';
+    const email = document.createElement('input');
+    email.type = 'email';
+    email.maxLength = 254;
+    email.value = entry.email ?? '';
+    emailLabel.append(email);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'btn btn-outline';
@@ -931,7 +939,7 @@ function appendAssignor(entry = {}) {
         assignorsChanged();
         $('addAssignorBtn').focus();
     };
-    row.append(nameLabel, phoneLabel, remove);
+    row.append(nameLabel, phoneLabel, emailLabel, remove);
     $('assignorRows').append(row);
     return name;
 }
@@ -1003,8 +1011,8 @@ $('assignorForm').onsubmit = async event => {
     event.preventDefault();
     if (!assignorAssociation || !assignorDirty || assignorSaving || busy) return;
     const assignorContacts = [...$('assignorRows').children].map(row => {
-        const [name, phone] = row.querySelectorAll('input');
-        return {name: name.value.trim(), phone: phone.value.trim()};
+        const [name, phone, email] = row.querySelectorAll('input');
+        return {name: name.value.trim(), phone: phone.value.trim(), email: email.value.trim()};
     });
     const {id} = assignorAssociation;
     assignorSaving = true;
@@ -1168,9 +1176,7 @@ function render() {
             list.className = 'assignor-list';
             for (const assignor of a.assignorContacts) {
                 const item = document.createElement('li');
-                item.textContent = assignor.phone
-                    ? `${assignor.name} · ${assignor.phone}`
-                    : `${assignor.name} · No phone`;
+                item.textContent = [assignor.name, assignor.phone, assignor.email].filter(Boolean).join(" · ");
                 list.append(item);
             }
             assignorCell.append(list);
@@ -1559,7 +1565,7 @@ function renderPreview() {
         cell(row, record.line);
         cell(row, status).className = record.error ? 'error' : '';
         fields.forEach(key => cell(row, record.a[key]));
-        cell(row, record.a.assignorContacts.map(entry => [entry.name, entry.phone].filter(Boolean).join(" · ")).join(", "));
+        cell(row, record.a.assignorContacts.map(entry => [entry.name, entry.phone, entry.email].filter(Boolean).join(" · ")).join(", "));
         cell(row, record.error || (record.duplicate ?
             'Association ID already exists or is repeated in this file.' : ''));
         body.append(row);

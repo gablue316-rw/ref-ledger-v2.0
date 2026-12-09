@@ -11,6 +11,7 @@ import (
 	"ref-ledger-v2/internal/database"
 	"ref-ledger-v2/internal/model"
 	"ref-ledger-v2/internal/utils"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -196,7 +197,11 @@ func MobileExpenses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cursor.Close(r.Context())
-	result := []map[string]interface{}{}
+	type expenseListItem struct {
+		Expense model.ExpenseDescriptor `json:"expense"`
+		Version string                  `json:"version"`
+	}
+	result := []expenseListItem{}
 	for cursor.Next(r.Context()) {
 		raw := cursor.Current
 		var doc model.ExpenseDoc
@@ -205,25 +210,26 @@ func MobileExpenses(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !start.IsZero() || !end.IsZero() {
-			dt, e := time.Parse("1/2/2006", doc.Date)
-			if e != nil || (!start.IsZero() && dt.Before(start)) || (!end.IsZero() && dt.After(end)) {
+			dt := utils.ExpenseDate(doc.Date)
+			if dt.IsZero() || (!start.IsZero() && dt.Before(start)) || (!end.IsZero() && dt.After(end)) {
 				continue
 			}
 		}
 		if term := strings.ToLower(strings.TrimSpace(q.Get("description"))); term != "" && !strings.Contains(strings.ToLower(doc.Description), term) {
 			continue
 		}
-		record, e := expenseJSON(raw)
-		if e != nil {
-			http.Error(w, "Unable to read expenses", 500)
-			return
-		}
-		result = append(result, record)
+		result = append(result, expenseListItem{
+			Expense: utils.ConvertExpenseDocToExpenseDescr(doc),
+			Version: expenseVersion(raw),
+		})
 	}
 	if cursor.Err() != nil {
 		http.Error(w, "Unable to load expenses", 500)
 		return
 	}
+	sort.SliceStable(result, func(i, j int) bool {
+		return utils.ExpenseDate(result[i].Expense.Date).After(utils.ExpenseDate(result[j].Expense.Date))
+	})
 	writeJSON(w, 200, map[string]interface{}{"items": result, "types": database.GetExpenseTypes(), "canWrite": r.Context().Value(mobileWriteContextKey{}) == true})
 }
 func MobileExpense(w http.ResponseWriter, r *http.Request) {

@@ -195,18 +195,20 @@ func TestWebSessionStillUsesCookieAndExpiry(t *testing.T) {
 		oldClient, oldDB := database.Client, database.Database
 		database.Client, database.Database = mt.Client, mt.DB.Name()
 		defer func() { database.Client, database.Database = oldClient, oldDB }()
-		mt.AddMockResponses(mtest.CreateSuccessResponse())
+		mt.Setenv("SESSION_IDLE_TIMEOUT_MINUTES", "20")
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".systemSettings", mtest.FirstBatch,
+			bson.D{{Key: "sessionIdleTimeoutMinutes", Value: 30}}), mtest.CreateSuccessResponse())
 		w := httptest.NewRecorder()
-		before := time.Now().Add(sessionDuration)
+		before := time.Now().Add(30 * time.Minute)
 		err := createWebSession(w, httptest.NewRequest(http.MethodPost, "/login", nil), model.User{Username: "web-user", TenantID: "web-account", Role: "user"}, true)
-		after := time.Now().Add(sessionDuration)
+		after := time.Now().Add(30 * time.Minute)
 		if err != nil {
 			mt.Fatal(err)
 		}
 		cookies := w.Result().Cookies()
-		doc := mt.GetStartedEvent().Command.Lookup("documents").Array().Index(0).Value().Document()
+		doc := mt.GetAllStartedEvents()[1].Command.Lookup("documents").Array().Index(0).Value().Document()
 		expiry := doc.Lookup("expiresAt").Time()
-		if len(cookies) != 1 || cookies[0].Name != "rl_session" || doc.Lookup("sessionId").StringValue() != cookies[0].Value ||
+		if len(cookies) != 1 || cookies[0].Name != "rl_session" || cookies[0].MaxAge != 0 || doc.Lookup("sessionId").StringValue() != cookies[0].Value ||
 			doc.Lookup("client").StringValue() != "web" || doc.Lookup("tenantId").StringValue() != "web-account" || expiry.Before(before.Add(-time.Millisecond)) || expiry.After(after.Add(time.Millisecond)) {
 			mt.Fatalf("unexpected web session: %s cookies=%v", doc, cookies)
 		}
@@ -224,15 +226,17 @@ func TestMobileSessions(t *testing.T) {
 	}
 	mt.Run("create stores hashed secret bound to user and tenant", func(mt *mtest.T) {
 		defer use(mt)()
-		mt.AddMockResponses(mtest.CreateSuccessResponse(), mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 0}))
+		mt.Setenv("SESSION_IDLE_TIMEOUT_MINUTES", "20")
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".systemSettings", mtest.FirstBatch),
+			mtest.CreateSuccessResponse(), mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 0}))
 		res, err := createMobileSession(context.Background(), identity, user)
 		if err != nil || res.SessionToken == "" || res.SessionID == "" || res.SessionToken == res.SessionID {
 			mt.Fatalf("res=%+v err=%v", res, err)
 		}
-		doc := mt.GetAllStartedEvents()[0].Command.Lookup("documents").Array().Index(0).Value().Document()
+		doc := mt.GetAllStartedEvents()[1].Command.Lookup("documents").Array().Index(0).Value().Document()
 		if doc.Lookup("sessionId").StringValue() != res.SessionID || doc.Lookup("tenantId").StringValue() != "account-a" ||
 			doc.Lookup("username").StringValue() != user.Username || doc.Lookup("mobileTokenHash").StringValue() != hashMobileSessionToken(res.SessionToken) ||
-			doc.Lookup("platform").StringValue() != "android" || doc.Lookup("expiresAt").Time().Sub(doc.Lookup("createdAt").Time()) != 15*time.Minute {
+			doc.Lookup("platform").StringValue() != "android" || doc.Lookup("expiresAt").Time().Sub(doc.Lookup("createdAt").Time()) != 20*time.Minute {
 			mt.Fatalf("unexpected session: %s", doc)
 		}
 		if _, err := doc.LookupErr("sessionToken"); err == nil {
@@ -249,16 +253,32 @@ func TestMobileSessions(t *testing.T) {
 		}
 		command := mt.GetStartedEvent().Command
 		q := command.Lookup("query").Document()
-		createdAfter := q.Lookup("createdAt", "$gt").Time()
-		expiresAfter := q.Lookup("expiresAt", "$gt").Time()
-		if expiresAfter.Sub(createdAfter) != 15*time.Minute {
-			mt.Fatalf("previously issued sessions must also expire after 15 minutes: %s", q)
+		if _, err := q.LookupErr("expiresAt", "$gt"); err != nil {
+			mt.Fatalf("missing active deadline check: %s", q)
 		}
-		if _, err := command.LookupErr("update", "$set", "expiresAt"); err == nil {
-			mt.Fatal("session activity must not extend expiration")
+		update := command.Lookup("update").Array()
+		if _, err := update.Index(0).Value().Document().LookupErr("$set", "lastActivityAt", "$max"); err != nil {
+			mt.Fatal("session activity must advance monotonically")
+		}
+		if _, err := update.Index(1).Value().Document().LookupErr("$set", "expiresAt", "$add"); err != nil {
+			mt.Fatal("session activity must extend expiration")
 		}
 		if q.Lookup("tenantId").StringValue() != "account-a" || q.Lookup("subject").StringValue() != "subject" || q.Lookup("type").StringValue() != "mobile" {
 			mt.Fatalf("unscoped query: %s", q)
+		}
+	})
+	mt.Run("announcement polling does not extend the session", func(mt *mtest.T) {
+		defer use(mt)()
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".sessions", mtest.FirstBatch,
+			bson.D{{Key: "_id", Value: 1}}))
+		req := httptest.NewRequest(http.MethodGet, "/api/mobile/announcements/current", nil)
+		req.Header.Set(mobileSessionHeader, "secret-a")
+		if err := requireMobileSession(req.Context(), req, identity, user); err != nil {
+			mt.Fatal(err)
+		}
+		events := mt.GetAllStartedEvents()
+		if len(events) != 1 || events[0].CommandName != "find" {
+			mt.Fatalf("expected a read-only session check, got %v", events)
 		}
 	})
 	mt.Run("revoked or missing session is rejected", func(mt *mtest.T) {
