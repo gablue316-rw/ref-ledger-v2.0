@@ -68,6 +68,7 @@ func mobileAccountHandlerWithPolicy(next http.HandlerFunc, timeout time.Duration
 		}
 		ctx = database.WithStructuredLogContext(ctx, user.Username, r.Header.Get("Authorization"))
 		ctx = context.WithValue(ctx, mobileWriteContextKey{}, mobileCanWrite(user.Role))
+		ctx = context.WithValue(ctx, authenticatedUsernameKey{}, user.Username)
 		next(w, r.WithContext(context.WithValue(ctx, mobileAccountContextKey{}, user.TenantID)))
 	}
 }
