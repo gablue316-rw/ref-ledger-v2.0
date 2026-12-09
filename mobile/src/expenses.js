@@ -7,6 +7,10 @@ import {expenseInput,expenseValue} from './expense-data.js';
 const $=id=>document.getElementById(id);
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
 async function request(url,method='GET',data){const r=await apiRequest(url,method,data);if(r.status<200||r.status>=300)throw new Error(responseError(r));return r.data;}
+function expenseDateKey(record){
+ try{return inputDate(record.expense.Date);}
+ catch{return '';}
+}
 function address(record){const url=new URL('/api/mobile/expense',config.apiBase);if(record){url.searchParams.set('expenseId',record.expense.ExpenseId);url.searchParams.set('association',record.expense.Association);}return url.href;}
 
 export function createExpenses(){
@@ -29,7 +33,7 @@ export function createExpenses(){
    $('expense-filter-type').replaceChildren(new Option('All types',''),...types.map(t=>new Option(t,t)));
    $('expense-filter-type').value=selected;
    $('expense-list').replaceChildren();
-   data.items.sort((a,b)=>inputDate(b.expense.Date).localeCompare(inputDate(a.expense.Date))||a.expense.ExpenseId.localeCompare(b.expense.ExpenseId));
+   data.items.sort((a,b)=>expenseDateKey(b).localeCompare(expenseDateKey(a)));
    for(const record of data.items){
     const e=record.expense,card=el('article');card.className='game';
     for(const [tag,text] of [['small',`${e.Type} · ${e.Association}`],['h2',e.Date],['strong',expenseValue(e)],['p',e.Description||'No description'],['p',`Tax year ${e.TaxYear}`],['small',e.ExpenseId]])card.append(el(tag,text));

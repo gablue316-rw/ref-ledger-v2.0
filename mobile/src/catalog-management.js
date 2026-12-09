@@ -136,9 +136,13 @@ export function createCatalogManagement(type,root,onChanged,send=request){
     const phone=element('input');
     phone.type='tel';phone.maxLength=50;phone.value=entry.phone??'';
     phoneLabel.append(phone);
+    const emailLabel=element('label','Email (optional)');
+    const email=element('input');
+    email.type='email';email.maxLength=254;email.value=entry.email??'';
+    emailLabel.append(email);
     const remove=element('button','Remove assignor');remove.type='button';
     remove.onclick=()=>{row.remove();add.focus();};
-    row.append(nameLabel,phoneLabel,remove);assignorList.append(row);
+    row.append(nameLabel,phoneLabel,emailLabel,remove);assignorList.append(row);
     return nameInput;
    }
    const add=element('button','Add assignor');add.type='button';
@@ -159,8 +163,8 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    for(const [key,label,required] of definition.fields)if(required&&!values[key]){error.textContent=`${label} is required.`;return;}
    if(assignorList){
     values.assignorContacts=[...assignorList.children].map(row=>{
-     const [name,phone]=row.querySelectorAll('input');
-     return {name:name.value.trim(),phone:phone.value.trim()};
+     const [name,phone,email]=row.querySelectorAll('input');
+     return {name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim()};
     });
    }
    saving=true;busy=true;controls();render();for(const control of form.elements)control.disabled=true;error.textContent='Saving…';

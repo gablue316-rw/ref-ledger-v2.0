@@ -151,7 +151,7 @@ func MobileCatalogActivateLevel(w http.ResponseWriter, r *http.Request) {
 	if !mobileDecode(w, r, &input) {
 		return
 	}
-	levels, err := lc.GetLevels(tenant, false)
+	levels, err := lc.GetLevels(tenant, false, "")
 	if err != nil {
 		http.Error(w, "Unable to validate the level", http.StatusInternalServerError)
 		return

@@ -24,6 +24,14 @@ func SnapshotFilter(raw bson.Raw) bson.M {
 // snapshot as the database write predicate. Checking before an unconditional
 // write would leave a race between the read and the write.
 func ConditionalFilter(ctx context.Context, coll *mongo.Collection, identity bson.M, version string) (bson.M, error) {
+	raw, err := conditionalSnapshot(ctx, coll, identity, version)
+	if err != nil {
+		return nil, err
+	}
+	return SnapshotFilter(raw), nil
+}
+
+func conditionalSnapshot(ctx context.Context, coll *mongo.Collection, identity bson.M, version string) (bson.Raw, error) {
 	if version == "" {
 		return nil, ErrConflict
 	}
@@ -37,7 +45,7 @@ func ConditionalFilter(ctx context.Context, coll *mongo.Collection, identity bso
 	if RecordVersion(raw) != version {
 		return nil, ErrConflict
 	}
-	return SnapshotFilter(raw), nil
+	return raw, nil
 }
 
 func firstVersion(versions []string) string {

@@ -502,6 +502,17 @@ func CalculateGameFee(gameRec model.GameDescriptor) int64 {
 	return gameFee
 }
 
+// ExpenseDate sorts stored expense dates as calendar dates. Unreadable dates
+// sort after valid dates when the list is ordered newest first.
+func ExpenseDate(value string) time.Time {
+	value = strings.TrimSpace(value)
+	date, err := time.Parse("1/2/2006", value)
+	if err != nil {
+		date, _ = time.Parse("2006-01-02", value)
+	}
+	return date
+}
+
 func ConvertExpenseDocToExpenseDescr(doc model.ExpenseDoc) model.ExpenseDescriptor {
 
 	expenseAmt := ConvertInt64ToAmtStr(doc.Amount)

@@ -99,3 +99,23 @@ cannot repeat a clear or change its cutoff. Transient transaction failures remai
 pending and are retried; operational failures are logged on the server. An
 environment mismatch is rejected by the intended worker, so workerEnvironment
 must identify that worker. The audit record includes requestId for correlation.
+
+Session idle timeout
+--------------------
+SESSION_IDLE_TIMEOUT_MINUTES accepts positive whole minutes for web and managed
+Android sign-ins. An unset or blank value defaults to 15 minutes.
+The current Ref Ledger database can override this value with the systemSettings
+document { _id: "global", sessionIdleTimeoutMinutes: 30 }. A missing document,
+missing field, or null uses the environment fallback. With no Monitor controls
+in this release, the setting is read at sign-in and stored on the session.
+
+Game contact email
+------------------
+RESEND_API_KEY also enables email from the web Dashboard and Android Games
+cards. RESEND_GAME_EMAIL_FROM defaults to Ref Ledger Games <games@ref-ledger.com>.
+Replies go to the sender's verified account email when available. Set
+RESEND_GAME_EMAIL_REPLY_TO to a monitored reply address for other accounts.
+When that setting is absent, replies go to the From address. Save contact emails
+in Officials and in the Assignors section of Associations. Each group
+recipient receives a separate message, and the same address is submitted once
+per send.

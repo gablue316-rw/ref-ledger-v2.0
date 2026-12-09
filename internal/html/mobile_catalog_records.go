@@ -178,6 +178,12 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Assignor contacts must be an array", http.StatusBadRequest)
 			return
 		}
+		var existing database.AssociationDoc
+		if err := bson.Unmarshal(raw, &existing); err != nil {
+			http.Error(w, "Unable to read record", http.StatusInternalServerError)
+			return
+		}
+		database.PreserveAssignorEmails(input.AssignorContacts, existing.AssignorContacts)
 		entries, validationErr := database.NormalizeAssignorContacts(input.AssignorContacts)
 		if validationErr != nil {
 			http.Error(w, validationErr.Error(), http.StatusBadRequest)
