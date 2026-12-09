@@ -640,6 +640,16 @@ body {
 .group-text-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .group-text-btn[aria-busy="true"] { cursor: wait; }
 
+#game-email-dialog {
+    width: min(480px, 90vw);
+    max-height: 90vh;
+}
+#game-email-dialog form > div { margin-top: 12px; }
+#game-email-dialog input:not([type="checkbox"]), #game-email-dialog textarea {
+    box-sizing: border-box;
+    width: 100%;
+}
+#game-email-dialog button + button { margin-left: 8px; }
 #officialTextDialog {
     width: min(28rem, calc(100% - 2rem));
     box-sizing: border-box;
@@ -1519,8 +1529,20 @@ function renderGames(
             <td>
                 ${escapeOfficialHTML(assignor)}
                 ${renderContactActions(assignor, assignorPhone, "assignor")}
+                ${renderGameEmailButton(game, "assignor", assignor, "", Boolean(assignor.trim() && assignor.trim().toLowerCase() !== "unassigned"))}
             </td>
         `;
+
+        row.querySelectorAll(".game-email-button").forEach(button => {
+            button.onclick = async () => {
+                try {
+                    const {openGameEmail} = await import("/components/game-email.js");
+                    await openGameEmail(JSON.parse(button.dataset.game), button.dataset.kind, button.dataset.officialId, webGameEmailRequest);
+                } catch {
+                    showMessage("Unable to open the email form.", "error");
+                }
+            };
+        });
 
         row.addEventListener("click", event => {
             const button = event.target.closest(".individual-text-btn");
@@ -2994,6 +3016,30 @@ function renderContactActions(name, phone, role) {
 const minimumGroupTextRecipients = 3;
 const groupTextRequirement = "Group text requires three officials with distinct phone numbers.";
 
+async function webGameEmailRequest(query, method, payload) {
+    const response = await fetch(`/api/game-email?${query}`, {
+        method,
+        ...(payload ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)} : {}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new Error(data?.error || (response.status === 403 ? "This account cannot send game email." : "Unable to complete the email request."));
+    }
+    return data;
+}
+
+function renderGameEmailButton(game, kind, name, officialId = "", visible = true) {
+    if (!visible) return "";
+    const label = escapeOfficialHTML(`Email ${name}`);
+    const identity = escapeOfficialHTML(JSON.stringify({
+        id: String(game.GameId ?? game.gameId),
+        association: String(game.Association ?? game.association),
+    }));
+    return `<button type="button" class="group-text-btn game-email-button" data-game="${identity}"
+        data-kind="${kind}" data-official-id="${escapeOfficialHTML(officialId)}" title="${label}" aria-label="${label}">
+        <i class="fa-solid ${kind === "officials" ? "fa-envelopes-bulk" : "fa-envelope"}" aria-hidden="true"></i></button>`;
+}
+
 function renderOfficialAssignments(game, findOfficial) {
     const assignments = savedDashboardOfficials(game);
     const names = assignments.map(official => {
@@ -3003,7 +3049,7 @@ function renderOfficialAssignments(game, findOfficial) {
             ? `<a href="#" class="official-link" data-official-id="${escapeOfficialHTML(official.officialId)}">${escapeOfficialHTML(name)}</a>`
             : escapeOfficialHTML(name);
         const phone = normalizeTextPhone(findOfficial(official)?.Phone);
-        return `<span class="official-assignment">${label}${person}${renderContactActions(name, phone, "official")}</span>`;
+        return `<span class="official-assignment">${label}${person}${renderContactActions(name, phone, "official")}${renderGameEmailButton(game, "official", name, official.officialId, Boolean(official.officialId))}</span>`;
     }).join("");
     const recipients = assignments.filter(official =>
         official.name !== "Unassigned" && (official.officialId || official.name));
@@ -3017,7 +3063,7 @@ function renderOfficialAssignments(game, findOfficial) {
     return `<div class="officials-with-text" data-text-game="${textGame}"><div>${names}</div><button type="button"
         class="group-text-btn" data-officials="${data}"
         title="${groupLabel}" aria-label="${groupLabel}" ${canGroupText ? "" : "disabled"}>
-        <i class="fa-solid fa-comments" aria-hidden="true"></i></button></div>`;
+        <i class="fa-solid fa-comments" aria-hidden="true"></i></button>${renderGameEmailButton(game, "officials", "this game’s officials", "", recipients.some(official => official.officialId))}</div>`;
 }
 
 // Validate number format; this cannot determine whether a number supports SMS.

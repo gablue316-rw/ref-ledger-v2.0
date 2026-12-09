@@ -7537,6 +7537,7 @@ func authRequired(next http.HandlerFunc) http.HandlerFunc {
 
 		ctx := database.WithStructuredLogContext(r.Context(), "", session.SessionID)
 		ctx = context.WithValue(ctx, authenticatedTenantContextKey{}, session.TenantID)
+		ctx = context.WithValue(ctx, authenticatedUsernameKey{}, session.Username)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -8662,6 +8663,9 @@ func main() {
 	}
 	mux.HandleFunc("/api/logout", Logout)
 	mux.HandleFunc("/api/settings/official-roles", authRequired(catalogReadOnly(OfficialRolesHandler)))
+	mux.HandleFunc("/api/game-email", authRequired(readOnlyForbidden(gameEmail)))
+	mux.HandleFunc("/api/mobile/game-email", mobileAccountHandlerWithPolicy(gameEmail, 30*time.Second,
+		func(role, _ string) bool { return mobileCanWrite(role) }))
 	mux.HandleFunc("/api/email-report", authRequired(readOnlyForbidden(EmailReport)))
 
 	mux.HandleFunc("/components-test", func(w http.ResponseWriter, r *http.Request) {

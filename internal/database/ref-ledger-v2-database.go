@@ -2175,10 +2175,15 @@ func (ac *AssociationCollection) UpdateWithContext(parentCtx context.Context, as
 	if err != nil {
 		return err
 	}
-	filter, err := ConditionalFilter(ctx, ac.Coll, identity, association.Version)
+	raw, err := conditionalSnapshot(ctx, ac.Coll, identity, association.Version)
 	if err != nil {
 		return err
 	}
+	var existing AssociationDoc
+	if err := bson.Unmarshal(raw, &existing); err != nil {
+		return err
+	}
+	PreserveAssignorEmails(contacts, existing.AssignorContacts)
 	doc := ac.convAssocToDoc(association)
 	doc.TenantId = tenantId
 	doc.AssignorContacts = contacts
@@ -2186,7 +2191,7 @@ func (ac *AssociationCollection) UpdateWithContext(parentCtx context.Context, as
 	trace := NewWriteTrace(ctx, "association.update", ac.Coll.Name(), tenantId, "", "", map[string]any{
 		"associationId": association.Id,
 	})
-	result, writeErr := ac.Coll.ReplaceOne(ctx, filter, doc)
+	result, writeErr := ac.Coll.ReplaceOne(ctx, SnapshotFilter(raw), doc)
 	if writeErr != nil {
 		trace.Failure(writeErr, nil, "failed")
 		MetricsErrors(tenantId, "associations", 1)
