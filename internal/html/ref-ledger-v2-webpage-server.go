@@ -8502,6 +8502,7 @@ func main() {
 	mux.HandleFunc("/contact", authRequired(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./internal/html/contact.html")
 	}))
+	mux.HandleFunc("POST /api/contact", authRequired(contactEmail))
 
 	if webAuth != nil {
 		mux.HandleFunc("/login", webAuth.login)
