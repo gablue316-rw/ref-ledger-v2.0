@@ -69,12 +69,17 @@ type gameEmailRecipient struct {
 	HasEmail bool   `json:"hasEmail"`
 }
 
-func gameEmailRecipientFor(id, name, email string) gameEmailRecipient {
+func validGameEmailAddress(email string) string {
 	email = strings.TrimSpace(email)
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email {
-		email = ""
+		return ""
 	}
+	return email
+}
+
+func gameEmailRecipientFor(id, name, email string) gameEmailRecipient {
+	email = validGameEmailAddress(email)
 	return gameEmailRecipient{ID: id, Name: name, Address: email, HasEmail: email != ""}
 }
 
@@ -91,16 +96,12 @@ func gameEmailRecipients(ctx context.Context, tenant string, game model.GameDesc
 		if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, err
 		}
-		for _, assignor := range association.AssignorContacts {
-			if strings.EqualFold(strings.TrimSpace(assignor.Name), name) {
-				email := ""
-				if assignor.Email != nil {
-					email = *assignor.Email
-				}
-				return append(recipients, gameEmailRecipientFor("assignor:"+strings.ToLower(name), name, email)), nil
-			}
+		contact := dashboardAssignorContact{AssignorContacts: association.AssignorContacts}.assignorFor(name)
+		email := ""
+		if contact.Email != nil {
+			email = *contact.Email
 		}
-		return append(recipients, gameEmailRecipientFor("assignor:"+strings.ToLower(name), name, "")), nil
+		return append(recipients, gameEmailRecipientFor("assignor:"+strings.ToLower(name), name, email)), nil
 	}
 
 	seen := map[string]bool{}

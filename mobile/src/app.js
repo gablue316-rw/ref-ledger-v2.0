@@ -19,7 +19,7 @@ import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
 import {appendGameEmailButton,closeGameEmail,openGameEmail} from '../../internal/html/components/game-email.js';
-import {createOfficialText,groupTextRequirement,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
+import {createOfficialText,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
 import {Capacitor,registerPlugin} from '@capacitor/core';
 
 const $=id=>document.getElementById(id),
@@ -221,6 +221,7 @@ function addGameEmail(container,game,kind,label,officialId=''){
 
 function render(games, officials){
  const findContact=officialContactLookup(officials);
+ const emailOfficialIds=new Set(officials.filter(official=>official.HasEmail).map(official=>String(official.Id)));
  gameActions.reset(games);
  const totals=summarize(games);
  $('assignments').textContent=totals.assignments;
@@ -265,7 +266,7 @@ function render(games, officials){
    const contact=findContact(official);
    el.textContent=`${official.title||''}: ${official.name||contact?.name||'Unassigned'}`;
    appendContactActions(el,contact,g);
-   if(official.officialId&&canWrite){
+   if(canWrite&&emailOfficialIds.has(String(official.officialId))){
     const emailAction=document.createElement('span');emailAction.className='contact-actions';
     addGameEmail(emailAction,g,'official',`Email ${official.name||contact?.name||'official'}`,String(official.officialId));
     el.append(emailAction);
@@ -278,16 +279,22 @@ function render(games, officials){
    const {recipients}=textRecipientsFromContacts(assigned,findContact);
    const actions=document.createElement('span');
    actions.className='contact-actions';
-   const groupText=document.createElement('button');
-   groupText.type='button';
-   groupText.disabled=recipients.length<minimumGroupTextRecipients;
-   groupText.title=groupText.disabled?groupTextRequirement:'Group text officials';
-   groupText.setAttribute('aria-label',groupText.title);
-   groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
-   groupText.onclick=()=>officialText.open(g,assigned);
-   actions.append(groupText);
-   addGameEmail(actions,g,'officials','Email group of officials');
-   card.append(actions);
+   if(recipients.length>=minimumGroupTextRecipients){
+    const groupText=document.createElement('button');
+    groupText.type='button';
+    groupText.title='Group text officials';
+    groupText.setAttribute('aria-label',groupText.title);
+    groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
+    groupText.onclick=()=>officialText.open(g,assigned);
+    actions.append(groupText);
+   }
+   const assignedEmailIds=new Set(assigned
+    .map(official=>String(official.officialId))
+    .filter(id=>emailOfficialIds.has(id)));
+   if(assignedEmailIds.size>=2){
+    addGameEmail(actions,g,'officials','Email group of officials');
+   }
+   if(actions.childElementCount)card.append(actions);
   }
 
   const assignor=String(g.Assignor??'').trim();
@@ -296,7 +303,7 @@ function render(games, officials){
    assignorLine.textContent=`Assignor: ${assignor}`;
    if(assignor.toLowerCase()!=='unassigned'){
     appendContactActions(assignorLine,{name:assignor,phone:smsPhone(g.AssignorPhone)});
-    if(canWrite){
+    if(canWrite&&g.AssignorHasEmail){
      const emailAction=document.createElement('span');emailAction.className='contact-actions';
      addGameEmail(emailAction,g,'assignor',`Email ${assignor}`);
      assignorLine.append(emailAction);
