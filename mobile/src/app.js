@@ -68,7 +68,7 @@ const catalogs=Object.fromEntries([['officials','official'],['associations','ass
 const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
 function showPage(page){
  activePage=page;closeMenu();
- const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger'};
+ const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger',contact:'Contact'};
  $('page-title').textContent=titles[page];
  $('dashboard').hidden=page!=='games';
  for(const p of Object.keys(titles)){
@@ -91,6 +91,7 @@ $('nav-reports').onclick=()=>showPage('reports');
 $('nav-payments').onclick=()=>showPage('payments');
 $('nav-settings').onclick=()=>showPage('settings');
 $('nav-help').onclick=()=>showPage('help');
+$('nav-contact').onclick=()=>showPage('contact');
 for(const page of Object.keys(catalogs))$(`nav-${page}`).onclick=()=>showPage(page);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
 document.addEventListener('click',e=>{if(!$('navigation').contains(e.target))closeMenu();});
@@ -107,7 +108,7 @@ function updateControls() {
  for (const id of ['login','reauth','logout','refresh']) $(id).disabled=busy||authBusy;
  signupButton.disabled=busy||authBusy;
  gameActions.setDisabled(busy||authBusy||!canWrite);
- for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','clear-game-filters'])$(id).disabled=busy||authBusy;
+ for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','nav-contact','clear-game-filters'])$(id).disabled=busy||authBusy;
  $('add-game').disabled=busy||authBusy||!canWrite;
  reports.setCanWrite(canWrite);
  payments.setCanWrite(canWrite);
@@ -157,6 +158,7 @@ function clearDashboard() {
  showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
  clearHelp();$('help-page').hidden=true;
+ clearContact();$('contact-page').hidden=true;
  expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
  for(const [page,catalog] of Object.entries(catalogs)){catalog.clear();$(`${page}-page`).hidden=true;}
@@ -202,6 +204,42 @@ function appendContactActions(line, person, game) {
  actions.append(text,call);
  line.append(actions);
 }
+
+const contactForm=$('contact-form');
+const contactStatus=contactForm.querySelector('[role="status"]');
+const contactSubmit=contactForm.querySelector('button[type="submit"]');
+let contactRequest=0;
+
+function clearContact(){
+ contactRequest++;
+ contactForm.reset();
+ contactStatus.textContent='';
+ contactSubmit.disabled=false;
+}
+
+contactForm.onsubmit=async event=>{
+ event.preventDefault();
+ if(contactSubmit.disabled)return;
+ const current=++contactRequest;
+ const {email,message}=contactForm.elements;
+ const draft=message.value;
+ contactSubmit.disabled=true;
+ contactStatus.textContent='Sending…';
+ try{
+  const url=new URL('/api/mobile/contact',config.apiBase);
+  const response=await apiRequest(url.href,'POST',{email:email.value,message:draft}, {}, 35000);
+  if(current!==contactRequest)return;
+  if(response.status!==200||!response.data?.message){
+   throw new Error(response.data?.error||'Unable to confirm submission. Your message is still in the form.');
+  }
+  if(message.value===draft)message.value='';
+  contactStatus.textContent=response.data.message;
+ }catch(error){
+  if(current===contactRequest)contactStatus.textContent=error.message||'Unable to submit your message.';
+ }finally{
+  if(current===contactRequest)contactSubmit.disabled=false;
+ }
+};
 
 async function mobileGameEmailRequest(query, method, payload){
  const url=new URL('/api/mobile/game-email',config.apiBase);

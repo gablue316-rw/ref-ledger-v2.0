@@ -47,3 +47,5 @@ header .app-version{display:block;font-size:.8rem;letter-spacing:normal;color:#a
 .group-text-icon span:first-child { top: 1px; left: 0; }
 .group-text-icon span:last-child { bottom: 0; right: 0; }
 .contact-actions a:focus-visible { outline: 3px solid #e1a62a; outline-offset: 3px; }
+
+#contact-form textarea { display: block; width: 100%; font: inherit; resize: vertical; }

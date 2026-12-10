@@ -8503,6 +8503,8 @@ func main() {
 		http.ServeFile(w, r, "./internal/html/contact.html")
 	}))
 	mux.HandleFunc("POST /api/contact", authRequired(contactEmail))
+	mux.HandleFunc("POST /api/mobile/contact", mobileAccountHandlerWithPolicy(contactEmail, 30*time.Second,
+		func(role, _ string) bool { return role == "readonly" || mobileCanWrite(role) }))
 
 	mux.HandleFunc("GET /continue-sign-in", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./internal/html/continueSignIn.html")
