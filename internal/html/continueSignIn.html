@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Continue to Ref Ledger</title>
+    <style>
+        body { margin: 0; background: #f4f6f9; color: #082b4f; font: 1rem Arial, sans-serif; }
+        main { max-width: 26rem; margin: 12vh auto; padding: 2rem; background: white; border-radius: .75rem; }
+        h1 { margin-top: 0; }
+        a { color: #174fae; }
+        .button { display: inline-block; margin-top: .5rem; padding: .75rem 1rem; background: #174fae; color: white; border-radius: .375rem; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Continue to Ref Ledger</h1>
+        <a class="button" href="/login">Back to sign in</a>
+        <p id="android-option" hidden><a id="open-app">Open the Android app to sign in</a></p>
+    </main>
+    <script>
+        if (/Android/i.test(navigator.userAgent)) {
+            const webLogin = encodeURIComponent(new URL("/login", window.location.href).href);
+            document.getElementById("open-app").href =
+                "intent://sign-in#Intent;scheme=refledger;package=com.refledger.mobile;S.browser_fallback_url=" + webLogin + ";end";
+            document.getElementById("android-option").hidden = false;
+        }
+    </script>
+</body>
+</html>

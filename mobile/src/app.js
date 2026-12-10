@@ -1,3 +1,4 @@
+import {App} from '@capacitor/app';
 import {bindAskRefLedger} from './ask-ref-ledger.js';
 import {loadCatalog,bindGameFilters} from './catalog.js';
 import {version as appVersion} from '../package.json';
@@ -324,8 +325,10 @@ function render(games, officials){
  message(games.length?'':'No games match these filters.');
 }
 
+let freshSignInRequired=false;
+
 async function load(created = []){
- if(busy)return;
+ if(busy||freshSignInRequired)return;
  busy=true;
  const current=++generation;
  message('Loading games…');
@@ -444,6 +447,7 @@ async function openAuth(signup, forceCredentials=false) {
    await logout();
   }
   await login(signup,forceCredentials);
+  freshSignInRequired=false;
   await load();
  } catch (error) {
   // Show only a plugin error identifier.
@@ -456,7 +460,7 @@ async function openAuth(signup, forceCredentials=false) {
  }
 }
 
-$('login').onclick = () => openAuth(false);
+$('login').onclick = () => openAuth(false,freshSignInRequired);
 signupButton.onclick = async () => {
  signupButton.disabled = true;
  try {
@@ -512,4 +516,20 @@ globalThis.addEventListener(sessionEndedEvent,()=>{
 });
 
 // Restore only inside a native build. Browser mode never reads or stores tokens.
-if(Capacitor.isNativePlatform())load();
+async function restoreNativeSession(){
+ if(Capacitor.getPlatform()==='android'){
+  const showSignIn = url => {
+   if(url!=='refledger://sign-in'&&url!=='refledger://sign-in/')return;
+   freshSignInRequired=true;
+   clearDashboard();
+   message('Sign in with your current password.');
+   updateControls();
+  };
+  await App.addListener('appUrlOpen',event=>showSignIn(event.url));
+  const launch=await App.getLaunchUrl();
+  showSignIn(launch?.url);
+ }
+ await load();
+}
+
+if(Capacitor.isNativePlatform())restoreNativeSession().catch(()=>load());

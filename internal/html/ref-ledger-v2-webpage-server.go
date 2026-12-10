@@ -8504,6 +8504,10 @@ func main() {
 	}))
 	mux.HandleFunc("POST /api/contact", authRequired(contactEmail))
 
+	mux.HandleFunc("GET /continue-sign-in", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./internal/html/continueSignIn.html")
+	})
+
 	if webAuth != nil {
 		mux.HandleFunc("/login", webAuth.login)
 		mux.HandleFunc("/account/sign-in", webAuth.signInPage)
