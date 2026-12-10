@@ -25,16 +25,20 @@ func dashboardAssignorName(name string) string {
 	return name
 }
 
-func (contact dashboardAssignorContact) phoneFor(assignor string) string {
+func (contact dashboardAssignorContact) assignorFor(assignor string) database.AssignorContact {
 	name := dashboardAssignorName(assignor)
 	if name != "" {
 		for _, entry := range contact.AssignorContacts {
-			if strings.EqualFold(name, entry.Name) {
-				return entry.Phone
+			if strings.EqualFold(name, strings.TrimSpace(entry.Name)) {
+				return entry
 			}
 		}
 	}
-	return ""
+	return database.AssignorContact{}
+}
+
+func (contact dashboardAssignorContact) phoneFor(assignor string) string {
+	return contact.assignorFor(assignor).Phone
 }
 
 func loadDashboardAssignorContacts(ctx context.Context, tenantID string, games []model.HtmlResponse) map[string]dashboardAssignorContact {

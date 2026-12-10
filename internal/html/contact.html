@@ -61,6 +61,49 @@ p{
     text-decoration:underline;
 }
 
+.contact-form {
+    display: grid;
+    gap: 12px;
+    margin: 24px 0;
+}
+
+.contact-form label {
+    font-weight: bold;
+}
+
+.contact-form input,
+.contact-form textarea {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #64748b;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.contact-form textarea {
+    resize: vertical;
+}
+
+.contact-form button {
+    justify-self: start;
+    background: #082b4f;
+    color: white;
+    border: 0;
+    border-radius: 6px;
+    padding: 10px 16px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.contact-form button:disabled {
+    opacity: .65;
+    cursor: wait;
+}
+
+.contact-form [role="status"] {
+    margin: 0;
+}
+
 </style>
 
 </head>
@@ -83,6 +126,15 @@ p{
             Questions, feedback, feature requests, and support inquiries are welcome.
         </p>
 
+        <form id="contact-form" class="contact-form" action="/api/contact" method="post">
+            <label for="contact-email">Your email</label>
+            <input id="contact-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <label for="contact-message">Message</label>
+            <textarea id="contact-message" name="message" rows="6" maxlength="4000" required></textarea>
+            <button type="submit">Send message</button>
+            <p id="contact-status" role="status"></p>
+        </form>
+
         <p class="email">
               <i class="fa-solid fa-envelope"></i>
               <a href="mailto:refledger316@gmail.com">
@@ -95,6 +147,40 @@ p{
 </div>
 
 <script src="/components/navbar.js?v=12"></script>
+
+<script>
+    const contactForm = document.getElementById("contact-form");
+    const contactStatus = document.getElementById("contact-status");
+    const contactSubmit = contactForm.querySelector('button[type="submit"]');
+
+    contactForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (contactSubmit.disabled) return;
+        const fields = new FormData(contactForm);
+        contactSubmit.disabled = true;
+        contactStatus.textContent = "Sending…";
+        try {
+            const response = await fetch(contactForm.action, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({email: fields.get("email"), message: fields.get("message")}),
+            });
+            if (response.status === 401) {
+                throw new Error("Your session expired. Sign in again to send your message.");
+            }
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Unable to submit your message.");
+            contactForm.elements.message.value = "";
+            contactStatus.textContent = result.message;
+        } catch (error) {
+            contactStatus.textContent = error instanceof SyntaxError
+                ? "Unable to confirm submission. Your message is still in the form."
+                : error.message;
+        } finally {
+            contactSubmit.disabled = false;
+        }
+    });
+</script>
 
 </body>
 </html>
