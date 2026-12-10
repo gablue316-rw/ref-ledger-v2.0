@@ -368,7 +368,12 @@ func MobileExpense(w http.ResponseWriter, r *http.Request) {
 }
 
 func MobileAccess(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]interface{}{"canWrite": r.Context().Value(mobileWriteContextKey{}) == true, "notesLimit": MaxNotesLength})
+	username, _ := r.Context().Value(authenticatedUsernameKey{}).(string)
+	writeJSON(w, 200, map[string]interface{}{
+		"canWrite":     r.Context().Value(mobileWriteContextKey{}) == true,
+		"notesLimit":   MaxNotesLength,
+		"contactEmail": validGameEmailAddress(username),
+	})
 }
 
 func normalizeMobileGameMoney(game *model.GameDescriptor) error {
