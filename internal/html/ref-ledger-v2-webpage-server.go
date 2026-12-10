@@ -496,7 +496,21 @@ func GetOfficialsDirectoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(officials)
+	type officialDirectoryEntry struct {
+		database.Official
+		HasEmail bool
+	}
+	var directory []officialDirectoryEntry
+	if officials != nil {
+		directory = make([]officialDirectoryEntry, 0, len(officials))
+	}
+	for _, official := range officials {
+		directory = append(directory, officialDirectoryEntry{
+			Official: official,
+			HasEmail: validGameEmailAddress(official.Email) != "",
+		})
+	}
+	json.NewEncoder(w).Encode(directory)
 }
 
 func GetAssociationsHandler(w http.ResponseWriter, r *http.Request) {
@@ -7150,8 +7164,9 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 
 	type dashboardGameView struct {
 		model.GameView
-		Officials     []model.GameOfficialDoc `json:"Officials"`
-		AssignorPhone string                  `json:"AssignorPhone,omitempty"`
+		Officials        []model.GameOfficialDoc `json:"Officials"`
+		AssignorPhone    string                  `json:"AssignorPhone,omitempty"`
+		AssignorHasEmail bool                    `json:"AssignorHasEmail,omitempty"`
 	}
 
 	var games []model.HtmlResponse
@@ -7475,10 +7490,12 @@ func GetGames(w http.ResponseWriter, r *http.Request) {
 			return assignments[i].DisplayOrder < assignments[j].DisplayOrder
 		})
 
+		assignor := assignorContacts[game.Association].assignorFor(game.Assignor)
 		gameViews = append(gameViews, dashboardGameView{
-			GameView:      view,
-			Officials:     assignments,
-			AssignorPhone: assignorContacts[game.Association].phoneFor(game.Assignor),
+			GameView:         view,
+			Officials:        assignments,
+			AssignorPhone:    assignor.Phone,
+			AssignorHasEmail: assignor.Email != nil && validGameEmailAddress(*assignor.Email) != "",
 		})
 	}
 
@@ -8485,6 +8502,13 @@ func main() {
 	mux.HandleFunc("/contact", authRequired(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./internal/html/contact.html")
 	}))
+	mux.HandleFunc("POST /api/contact", authRequired(contactEmail))
+	mux.HandleFunc("POST /api/mobile/contact", mobileAccountHandlerWithPolicy(contactEmail, 30*time.Second,
+		func(role, _ string) bool { return role == "readonly" || mobileCanWrite(role) }))
+
+	mux.HandleFunc("GET /continue-sign-in", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./internal/html/continueSignIn.html")
+	})
 
 	if webAuth != nil {
 		mux.HandleFunc("/login", webAuth.login)

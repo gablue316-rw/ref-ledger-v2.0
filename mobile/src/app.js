@@ -1,3 +1,4 @@
+import {App} from '@capacitor/app';
 import {bindAskRefLedger} from './ask-ref-ledger.js';
 import {loadCatalog,bindGameFilters} from './catalog.js';
 import {version as appVersion} from '../package.json';
@@ -19,7 +20,7 @@ import {createPayments} from './payments.js';
 import {createSettings} from './settings.js';
 import {createCatalogManagement} from './catalog-management.js';
 import {appendGameEmailButton,closeGameEmail,openGameEmail} from '../../internal/html/components/game-email.js';
-import {createOfficialText,groupTextRequirement,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
+import {createOfficialText,minimumGroupTextRecipients,officialContactLookup,smsPhone,textRecipientsFromContacts} from './official-text.js';
 import {Capacitor,registerPlugin} from '@capacitor/core';
 
 const $=id=>document.getElementById(id),
@@ -67,7 +68,7 @@ const catalogs=Object.fromEntries([['officials','official'],['associations','ass
 const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
 function showPage(page){
  activePage=page;closeMenu();
- const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger'};
+ const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger',contact:'Contact'};
  $('page-title').textContent=titles[page];
  $('dashboard').hidden=page!=='games';
  for(const p of Object.keys(titles)){
@@ -90,6 +91,7 @@ $('nav-reports').onclick=()=>showPage('reports');
 $('nav-payments').onclick=()=>showPage('payments');
 $('nav-settings').onclick=()=>showPage('settings');
 $('nav-help').onclick=()=>showPage('help');
+$('nav-contact').onclick=()=>showPage('contact');
 for(const page of Object.keys(catalogs))$(`nav-${page}`).onclick=()=>showPage(page);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
 document.addEventListener('click',e=>{if(!$('navigation').contains(e.target))closeMenu();});
@@ -106,7 +108,7 @@ function updateControls() {
  for (const id of ['login','reauth','logout','refresh']) $(id).disabled=busy||authBusy;
  signupButton.disabled=busy||authBusy;
  gameActions.setDisabled(busy||authBusy||!canWrite);
- for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','clear-game-filters'])$(id).disabled=busy||authBusy;
+ for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','nav-contact','clear-game-filters'])$(id).disabled=busy||authBusy;
  $('add-game').disabled=busy||authBusy||!canWrite;
  reports.setCanWrite(canWrite);
  payments.setCanWrite(canWrite);
@@ -156,6 +158,7 @@ function clearDashboard() {
  showPendingCounts();
  $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
  clearHelp();$('help-page').hidden=true;
+ clearContact();$('contact-page').hidden=true;
  expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
  for(const [page,catalog] of Object.entries(catalogs)){catalog.clear();$(`${page}-page`).hidden=true;}
@@ -202,6 +205,42 @@ function appendContactActions(line, person, game) {
  line.append(actions);
 }
 
+const contactForm=$('contact-form');
+const contactStatus=contactForm.querySelector('[role="status"]');
+const contactSubmit=contactForm.querySelector('button[type="submit"]');
+let contactRequest=0;
+
+function clearContact(){
+ contactRequest++;
+ contactForm.reset();
+ contactStatus.textContent='';
+ contactSubmit.disabled=false;
+}
+
+contactForm.onsubmit=async event=>{
+ event.preventDefault();
+ if(contactSubmit.disabled)return;
+ const current=++contactRequest;
+ const {email,message}=contactForm.elements;
+ const draft=message.value;
+ contactSubmit.disabled=true;
+ contactStatus.textContent='Sending…';
+ try{
+  const url=new URL('/api/mobile/contact',config.apiBase);
+  const response=await apiRequest(url.href,'POST',{email:email.value,message:draft}, {}, 35000);
+  if(current!==contactRequest)return;
+  if(response.status!==200||!response.data?.message){
+   throw new Error(response.data?.error||'Unable to confirm submission. Your message is still in the form.');
+  }
+  if(message.value===draft)message.value='';
+  contactStatus.textContent=response.data.message;
+ }catch(error){
+  if(current===contactRequest)contactStatus.textContent=error.message||'Unable to submit your message.';
+ }finally{
+  if(current===contactRequest)contactSubmit.disabled=false;
+ }
+};
+
 async function mobileGameEmailRequest(query, method, payload){
  const url=new URL('/api/mobile/game-email',config.apiBase);
  url.search=query.toString();
@@ -221,6 +260,7 @@ function addGameEmail(container,game,kind,label,officialId=''){
 
 function render(games, officials){
  const findContact=officialContactLookup(officials);
+ const emailOfficialIds=new Set(officials.filter(official=>official.HasEmail).map(official=>String(official.Id)));
  gameActions.reset(games);
  const totals=summarize(games);
  $('assignments').textContent=totals.assignments;
@@ -265,7 +305,7 @@ function render(games, officials){
    const contact=findContact(official);
    el.textContent=`${official.title||''}: ${official.name||contact?.name||'Unassigned'}`;
    appendContactActions(el,contact,g);
-   if(official.officialId&&canWrite){
+   if(canWrite&&emailOfficialIds.has(String(official.officialId))){
     const emailAction=document.createElement('span');emailAction.className='contact-actions';
     addGameEmail(emailAction,g,'official',`Email ${official.name||contact?.name||'official'}`,String(official.officialId));
     el.append(emailAction);
@@ -278,16 +318,22 @@ function render(games, officials){
    const {recipients}=textRecipientsFromContacts(assigned,findContact);
    const actions=document.createElement('span');
    actions.className='contact-actions';
-   const groupText=document.createElement('button');
-   groupText.type='button';
-   groupText.disabled=recipients.length<minimumGroupTextRecipients;
-   groupText.title=groupText.disabled?groupTextRequirement:'Group text officials';
-   groupText.setAttribute('aria-label',groupText.title);
-   groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
-   groupText.onclick=()=>officialText.open(g,assigned);
-   actions.append(groupText);
-   addGameEmail(actions,g,'officials','Email group of officials');
-   card.append(actions);
+   if(recipients.length>=minimumGroupTextRecipients){
+    const groupText=document.createElement('button');
+    groupText.type='button';
+    groupText.title='Group text officials';
+    groupText.setAttribute('aria-label',groupText.title);
+    groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
+    groupText.onclick=()=>officialText.open(g,assigned);
+    actions.append(groupText);
+   }
+   const assignedEmailIds=new Set(assigned
+    .map(official=>String(official.officialId))
+    .filter(id=>emailOfficialIds.has(id)));
+   if(assignedEmailIds.size>=2){
+    addGameEmail(actions,g,'officials','Email group of officials');
+   }
+   if(actions.childElementCount)card.append(actions);
   }
 
   const assignor=String(g.Assignor??'').trim();
@@ -296,7 +342,7 @@ function render(games, officials){
    assignorLine.textContent=`Assignor: ${assignor}`;
    if(assignor.toLowerCase()!=='unassigned'){
     appendContactActions(assignorLine,{name:assignor,phone:smsPhone(g.AssignorPhone)});
-    if(canWrite){
+    if(canWrite&&g.AssignorHasEmail){
      const emailAction=document.createElement('span');emailAction.className='contact-actions';
      addGameEmail(emailAction,g,'assignor',`Email ${assignor}`);
      assignorLine.append(emailAction);
@@ -317,8 +363,10 @@ function render(games, officials){
  message(games.length?'':'No games match these filters.');
 }
 
+let freshSignInRequired=false;
+
 async function load(created = []){
- if(busy)return;
+ if(busy||freshSignInRequired)return;
  busy=true;
  const current=++generation;
  message('Loading games…');
@@ -437,6 +485,7 @@ async function openAuth(signup, forceCredentials=false) {
    await logout();
   }
   await login(signup,forceCredentials);
+  freshSignInRequired=false;
   await load();
  } catch (error) {
   // Show only a plugin error identifier.
@@ -449,7 +498,7 @@ async function openAuth(signup, forceCredentials=false) {
  }
 }
 
-$('login').onclick = () => openAuth(false);
+$('login').onclick = () => openAuth(false,freshSignInRequired);
 signupButton.onclick = async () => {
  signupButton.disabled = true;
  try {
@@ -505,4 +554,20 @@ globalThis.addEventListener(sessionEndedEvent,()=>{
 });
 
 // Restore only inside a native build. Browser mode never reads or stores tokens.
-if(Capacitor.isNativePlatform())load();
+async function restoreNativeSession(){
+ if(Capacitor.getPlatform()==='android'){
+  const showSignIn = url => {
+   if(url!=='refledger://sign-in'&&url!=='refledger://sign-in/')return;
+   freshSignInRequired=true;
+   clearDashboard();
+   message('Sign in with your current password.');
+   updateControls();
+  };
+  await App.addListener('appUrlOpen',event=>showSignIn(event.url));
+  const launch=await App.getLaunchUrl();
+  showSignIn(launch?.url);
+ }
+ await load();
+}
+
+if(Capacitor.isNativePlatform())restoreNativeSession().catch(()=>load());
