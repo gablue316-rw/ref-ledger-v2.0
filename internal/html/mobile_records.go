@@ -95,6 +95,7 @@ func MobileCreateGame(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	recordUserAction(r, tenant)
 	w.WriteHeader(http.StatusCreated)
 }
 

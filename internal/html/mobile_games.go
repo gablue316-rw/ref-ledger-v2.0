@@ -181,6 +181,7 @@ func MobileGame(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to save game: "+err.Error(), 400)
 		return
 	}
+	recordUserAction(r, tenant)
 	w.WriteHeader(http.StatusNoContent)
 }
 func mobileReadOnly(next http.HandlerFunc) http.HandlerFunc {
