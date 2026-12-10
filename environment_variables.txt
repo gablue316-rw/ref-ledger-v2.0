@@ -119,3 +119,10 @@ When that setting is absent, replies go to the From address. Save contact emails
 in Officials and in the Assignors section of Associations. Each group
 recipient receives a separate message, and the same address is submitted once
 per send.
+
+Contact page email
+------------------
+RESEND_API_KEY enables the authenticated Contact form, which sends to
+refledger316@gmail.com. RESEND_CONTACT_EMAIL_FROM defaults to Ref Ledger Contact
+<contact@ref-ledger.com>. Set it to a sender on your Resend-verified domain if
+needed. Reply-To is the address entered in the Contact form.
