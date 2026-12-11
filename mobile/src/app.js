@@ -206,12 +206,14 @@ function appendContactActions(line, person, game) {
 }
 
 const contactForm=$('contact-form');
+const contactEmail=contactForm.elements.email;
 const contactStatus=contactForm.querySelector('[role="status"]');
 const contactSubmit=contactForm.querySelector('button[type="submit"]');
 let contactRequest=0;
 
 function clearContact(){
  contactRequest++;
+ contactEmail.defaultValue='';
  contactForm.reset();
  contactStatus.textContent='';
  contactSubmit.disabled=false;
@@ -436,6 +438,10 @@ async function load(created = []){
   const access=await apiGet(new URL('/api/mobile/access',config.apiBase).href);
   if(current!==generation)return;
   canWrite=access.status===200&&access.data?.canWrite===true;
+  if(access.status===200){
+   // Setting the default preserves a reply address the user has edited.
+   contactEmail.defaultValue=access.data?.contactEmail??'';
+  }
   const catalog=await loadCatalog();
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);

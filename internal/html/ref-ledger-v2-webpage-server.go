@@ -5230,6 +5230,7 @@ func UpdateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	recordUserAction(r, tId)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -5313,7 +5314,9 @@ func SaveGame(w http.ResponseWriter, r *http.Request) {
 	}
 
 	gameDesc = append(gameDesc, singleGameDesc)
-	database.InsertGameDocs(r.Context(), gameDesc, database.Database, "games", tId)
+	if database.InsertGameDocs(r.Context(), gameDesc, database.Database, "games", tId) > 0 {
+		recordUserAction(r, tId)
+	}
 
 }
 
@@ -5564,6 +5567,9 @@ func CreatePayment(
 
 	w.Header().Set("Content-Type", "application/json")
 
+	if totalAdded > 0 {
+		recordUserAction(r, tId)
+	}
 	if totalErrors > 0 {
 		w.WriteHeader(http.StatusInternalServerError)
 	} else {
@@ -5616,6 +5622,7 @@ func UpdatePayment(
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	recordUserAction(r, tId)
 	writeJSON(w, http.StatusOK, map[string]interface{}{"totalUpdated": 1, "totalErrors": 0, "errors": []string{}})
 }
 
@@ -6093,6 +6100,7 @@ func createWebSession(w http.ResponseWriter, r *http.Request, user model.User, s
 		return err
 	}
 	trace.Success(nil, result.InsertedID)
+	recordUserActivity(r.Context(), user.TenantID, user.Username, now, true)
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     "rl_session",
