@@ -81,6 +81,7 @@ func createMobileSession(ctx context.Context, identity mobileauth.Identity, user
 	}}); err != nil {
 		log.Printf("Unable to remove legacy mobile activity marker: %v", err)
 	}
+	recordUserActivity(ctx, user.TenantID, user.Username, now, true)
 	return res, nil
 }
 

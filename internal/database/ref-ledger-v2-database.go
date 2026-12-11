@@ -1612,7 +1612,7 @@ func UpdateOneGameDoc(parentCtx context.Context, game model.GameDescriptor, dbas
 	return nil
 }
 
-func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbase, collection, tId string) {
+func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbase, collection, tId string) int {
 
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
@@ -1729,7 +1729,7 @@ func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbas
 			}, map[bool]string{true: "partial", false: "failed"}[recordsInserted > 0])
 			fmt.Printf("Game import insert failed: category=%s\n", SafeErrorCategory(err))
 			MetricsErrors(tId, "games", 1)
-			return
+			return recordsInserted
 		}
 
 		trace.EventWithMongoID(LogLevelInfo, "game.import.item_inserted", "Game import item inserted", map[string]any{
@@ -1747,15 +1747,16 @@ func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbas
 	fmt.Println("Total Errors:", totalErrors)
 	if len(game) == 0 {
 		trace.Complete(nil, nil, "no_op")
-		return
+		return recordsInserted
 	}
 	if totalErrors > 0 {
 		trace.Failure(failureErr, map[string]any{
 			"insertedCount": int64(recordsInserted), "partial": recordsInserted > 0,
 		}, map[bool]string{true: "partial", false: "failed"}[recordsInserted > 0])
-		return
+		return recordsInserted
 	}
 	trace.Success(map[string]any{"insertedCount": int64(recordsInserted)}, singleInsertedID)
+	return recordsInserted
 }
 
 // Association Colleciton, Documents and API Code

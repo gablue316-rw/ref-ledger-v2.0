@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 	jose "gopkg.in/go-jose/go-jose.v2"
@@ -198,6 +199,11 @@ func TestWebSessionStillUsesCookieAndExpiry(t *testing.T) {
 		mt.Setenv("SESSION_IDLE_TIMEOUT_MINUTES", "20")
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".systemSettings", mtest.FirstBatch,
 			bson.D{{Key: "sessionIdleTimeoutMinutes", Value: 30}}), mtest.CreateSuccessResponse())
+		userID := primitive.NewObjectID()
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".users", mtest.FirstBatch, bson.D{{Key: "_id", Value: userID}}),
+			mtest.CreateSuccessResponse(),
+		)
 		w := httptest.NewRecorder()
 		before := time.Now().Add(30 * time.Minute)
 		err := createWebSession(w, httptest.NewRequest(http.MethodPost, "/login", nil), model.User{Username: "web-user", TenantID: "web-account", Role: "user"}, true)
@@ -211,6 +217,16 @@ func TestWebSessionStillUsesCookieAndExpiry(t *testing.T) {
 		if len(cookies) != 1 || cookies[0].Name != "rl_session" || cookies[0].MaxAge != 0 || doc.Lookup("sessionId").StringValue() != cookies[0].Value ||
 			doc.Lookup("client").StringValue() != "web" || doc.Lookup("tenantId").StringValue() != "web-account" || expiry.Before(before.Add(-time.Millisecond)) || expiry.After(after.Add(time.Millisecond)) {
 			mt.Fatalf("unexpected web session: %s cookies=%v", doc, cookies)
+		}
+		command := mt.GetAllStartedEvents()[3].Command
+		update := command.Lookup("updates").Array().Index(0).Value().Document()
+		fields := update.Lookup("u").Array().Index(0).Value().Document().Lookup("$set").Document()
+		signIn := fields.Lookup("lastSignInAt").Document().Lookup("$max").Array().Index(1).Value().Time()
+		active := fields.Lookup("lastActiveAt").Document().Lookup("$max").Array().Index(1).Value().Time()
+		if command.Lookup("update").StringValue() != "userActivity" ||
+			update.Lookup("q").Document().Lookup("_id").ObjectID() != userID ||
+			!signIn.Equal(doc.Lookup("createdAt").Time()) || !active.Equal(signIn) {
+			mt.Fatalf("unexpected user activity update: %s", command)
 		}
 	})
 }
