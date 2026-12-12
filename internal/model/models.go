@@ -145,11 +145,12 @@ type OfficialDoc struct {
 // Title, DisplayOrder, and Name are server-populated snapshots for historical games.
 
 type GameOfficialDoc struct {
-	RoleId       string `bson:"roleId" json:"roleId"`
-	Title        string `bson:"title" json:"title"`
-	DisplayOrder int    `bson:"displayOrder" json:"displayOrder"`
-	OfficialId   string `bson:"officialId" json:"officialId"`
-	Name         string `bson:"name" json:"name"`
+	AssociationOverride bool   `bson:"-" json:"associationOverride,omitempty"`
+	RoleId              string `bson:"roleId" json:"roleId"`
+	Title               string `bson:"title" json:"title"`
+	DisplayOrder        int    `bson:"displayOrder" json:"displayOrder"`
+	OfficialId          string `bson:"officialId" json:"officialId"`
+	Name                string `bson:"name" json:"name"`
 }
 
 // GameOfficialFilter matches a role and official within the SAME array entry.

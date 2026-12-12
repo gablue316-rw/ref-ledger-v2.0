@@ -20,6 +20,7 @@ import (
 	"ref-ledger-v2/internal/utils"
 
 	"encoding/json"
+	"regexp"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -54,7 +55,9 @@ type EnvironmentInfo struct {
 }
 
 type OfficialName struct {
-	Name string `json:"name"`
+	Name           string               `json:"name"`
+	OfficialId     int64                `json:"officialId,omitempty"`
+	AssociationIDs []primitive.ObjectID `json:"associationIds"`
 }
 
 type AssignorName struct {
@@ -1771,6 +1774,7 @@ type AssociationJson struct {
 }
 
 type AssociationDoc struct {
+	ObjectID         bson.RawValue     `bson:"_id,omitempty" json:"-"`
 	Version          string            `bson:"-" json:"version"`
 	Id               string            `bson:"id,omitempty"`
 	Name             string            `bson:"name,omitempty"`
@@ -1782,7 +1786,8 @@ type AssociationDoc struct {
 }
 
 type Association struct {
-	Version          string `bson:"-" json:"version"`
+	ObjectID         primitive.ObjectID `json:"objectId"`
+	Version          string             `bson:"-" json:"version"`
 	Id               string
 	Name             string
 	Contact          string
@@ -1802,7 +1807,8 @@ type AssociationName struct {
 }
 
 type AssociationId struct {
-	Id string `json:"id"`
+	ObjectID primitive.ObjectID `json:"objectId"`
+	Id       string             `json:"id"`
 }
 
 func (ac *AssociationCollection) Init(client *mongo.Client) error {
@@ -1851,7 +1857,9 @@ func (ac *AssociationCollection) convAssocToDoc(association Association) Associa
 }
 
 func (ac *AssociationCollection) convDocToAssociation(doc AssociationDoc) Association {
+	objectID, _ := doc.ObjectID.ObjectIDOK()
 	return Association{
+		ObjectID:         objectID,
 		Version:          doc.Version,
 		Id:               doc.Id,
 		Name:             doc.Name,
@@ -2275,7 +2283,8 @@ func (ac *AssociationCollection) GetAssociationIds(tenantId string) ([]Associati
 
 		totalAssociations++
 		for part := range strings.SplitSeq(doc.Id, ",") {
-			ids = append(ids, AssociationId{Id: strings.TrimSpace(part)})
+			objectID, _ := doc.ObjectID.ObjectIDOK()
+			ids = append(ids, AssociationId{Id: strings.TrimSpace(part), ObjectID: objectID})
 		}
 	}
 	fmt.Println("Total associations found for tenant", tenantId, ":", totalAssociations)
@@ -3341,35 +3350,38 @@ var officialNameCollation = &options.Collation{
 
 // Official Collection, Documents and API Code
 type OfficialJson struct {
-	Version   string `bson:"-" json:"version"`
-	FirstName string `json:"firstName"`
-	LastName  string `json:"lastName"`
-	Phone     string `json:"phone"`
-	Email     string `json:"email"`
-	Address   string `json:"address"`
-	TenantId  string `json:"-"`
+	AssociationIDs OfficialAssociationInput `json:"associationIds"`
+	Version        string                   `bson:"-" json:"version"`
+	FirstName      string                   `json:"firstName"`
+	LastName       string                   `json:"lastName"`
+	Phone          string                   `json:"phone"`
+	Email          string                   `json:"email"`
+	Address        string                   `json:"address"`
+	TenantId       string                   `json:"-"`
 }
 
 type OfficialDoc struct {
-	Version    string `bson:"-" json:"version"`
-	Id         int64  `bson:"id,omitempty"`
-	OfficialId int64  `bson:"officialId,omitempty"`
-	FirstName  string `bson:"firstName,omitempty"`
-	LastName   string `bson:"lastName,omitempty"`
-	Phone      string `bson:"phone,omitempty"`
-	Email      string `bson:"email,omitempty"`
-	Address    string `bson:"address,omitempty"`
-	TenantId   string `bson:"tenantId"`
+	AssociationIDs []primitive.ObjectID `bson:"associationIds" json:"associationIds"`
+	Version        string               `bson:"-" json:"version"`
+	Id             int64                `bson:"id,omitempty"`
+	OfficialId     int64                `bson:"officialId,omitempty"`
+	FirstName      string               `bson:"firstName,omitempty"`
+	LastName       string               `bson:"lastName,omitempty"`
+	Phone          string               `bson:"phone,omitempty"`
+	Email          string               `bson:"email,omitempty"`
+	Address        string               `bson:"address,omitempty"`
+	TenantId       string               `bson:"tenantId"`
 }
 
 type Official struct {
-	Version   string `bson:"-" json:"version"`
-	Id        int64
-	FirstName string
-	LastName  string
-	Phone     string
-	Email     string
-	Address   string
+	AssociationIDs []primitive.ObjectID `json:"associationIds"`
+	Version        string               `bson:"-" json:"version"`
+	Id             int64
+	FirstName      string
+	LastName       string
+	Phone          string
+	Email          string
+	Address        string
 }
 
 type OfficialCollection struct {
@@ -3381,12 +3393,13 @@ type OfficialCollection struct {
 
 func (oc *OfficialCollection) ConvJsonToOfficial(oj OfficialJson) Official {
 	return Official{
-		Version:   oj.Version,
-		FirstName: oj.FirstName,
-		LastName:  oj.LastName,
-		Phone:     oj.Phone,
-		Email:     oj.Email,
-		Address:   oj.Address,
+		AssociationIDs: oj.AssociationIDs,
+		Version:        oj.Version,
+		FirstName:      oj.FirstName,
+		LastName:       oj.LastName,
+		Phone:          oj.Phone,
+		Email:          oj.Email,
+		Address:        oj.Address,
 	}
 }
 
@@ -3413,32 +3426,21 @@ func (oc *OfficialCollection) getNextId() (int64, error) {
 	return result.Id + 1, nil
 }
 
-func (oc *OfficialCollection) convOfficialToDoc(
-	official Official,
-	tenantId string,
-	getNewId bool,
-) (OfficialDoc, error) {
-
-	var id int64 = 0
-	var err error
-
-	if getNewId {
-		id, err = oc.getNextId()
-	} else {
-		id, err = getOfficialsId(official.FirstName, official.LastName, tenantId)
-	}
+func (oc *OfficialCollection) convOfficialToDoc(official Official) (OfficialDoc, error) {
+	id, err := oc.getNextId()
 
 	if err != nil {
 		return OfficialDoc{}, err
 	}
 
 	return OfficialDoc{
-		Id:        id,
-		FirstName: official.FirstName,
-		LastName:  official.LastName,
-		Phone:     official.Phone,
-		Email:     official.Email,
-		Address:   official.Address,
+		AssociationIDs: official.AssociationIDs,
+		Id:             id,
+		FirstName:      official.FirstName,
+		LastName:       official.LastName,
+		Phone:          official.Phone,
+		Email:          official.Email,
+		Address:        official.Address,
 	}, nil
 }
 
@@ -3451,13 +3453,14 @@ func (oc *OfficialCollection) convDocToOfficial(doc OfficialDoc) Official {
 	}
 
 	return Official{
-		Version:   doc.Version,
-		Id:        officialId,
-		FirstName: doc.FirstName,
-		LastName:  doc.LastName,
-		Phone:     doc.Phone,
-		Email:     doc.Email,
-		Address:   doc.Address,
+		AssociationIDs: doc.AssociationIDs,
+		Version:        doc.Version,
+		Id:             officialId,
+		FirstName:      doc.FirstName,
+		LastName:       doc.LastName,
+		Phone:          doc.Phone,
+		Email:          doc.Email,
+		Address:        doc.Address,
 	}
 }
 
@@ -3516,7 +3519,13 @@ func (oc *OfficialCollection) AddWithContext(parentCtx context.Context, official
 		return fmt.Errorf("official email address is invalid")
 	}
 
-	doc, err := oc.convOfficialToDoc(official, tenantId, true)
+	associationIDs, err := ValidateOfficialAssociationIDs(ctx, oc.DB, tenantId, official.AssociationIDs)
+	if err != nil {
+		return err
+	}
+	official.AssociationIDs = associationIDs
+
+	doc, err := oc.convOfficialToDoc(official)
 	if err != nil {
 		MetricsErrors(tenantId, "officials", 1)
 		return fmt.Errorf("failed to convert official to document: %w", err)
@@ -3544,41 +3553,6 @@ func (oc *OfficialCollection) AddWithContext(parentCtx context.Context, official
 	fmt.Println("Inserted ID:", result.InsertedID)
 	return nil
 }
-func getOfficialsId(fname, lname, tenantId string) (int64, error) {
-
-	var filter bson.M
-	var doc OfficialDoc
-
-	db := Client.Database(Database)
-	coll := db.Collection("officials")
-
-	filter = bson.M{
-		"tenantId":  tenantId,
-		"firstName": fname,
-		"lastName":  lname,
-	}
-
-	err := coll.FindOne(context.TODO(), filter).Decode(&doc)
-	if err != nil {
-		MetricsErrors(tenantId, "officials", 1)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			fmt.Println("Official is not found!")
-			return 0, fmt.Errorf(
-				"official %s %s not found",
-				fname, lname,
-			)
-		} else {
-			fmt.Println("Error retrieving official with name", fname, " ", lname, "Error:", err)
-		}
-
-		fmt.Println("Returning with error", err)
-		return 0, err
-	}
-
-	fmt.Println("Returning official id:", doc.Id)
-	return doc.Id, nil
-}
-
 func (oc *OfficialCollection) GetById(officialId int64, tenantId string) (Official, error) {
 
 	//
@@ -3710,38 +3684,32 @@ func (oc *OfficialCollection) Update(tenantId string, official Official) error {
 }
 
 func (oc *OfficialCollection) UpdateWithContext(parentCtx context.Context, tenantId string, official Official) error {
-	if official.Version == "" {
-		return ErrConflict
-	}
+	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
 
-	var filter bson.M
-	var doc OfficialDoc
-
-	filter = bson.M{
+	filter, err := ConditionalFilter(ctx, oc.Coll, bson.M{
 		"firstName": official.FirstName,
 		"lastName":  official.LastName,
 		"tenantId":  tenantId,
-	}
-
-	doc, err := oc.convOfficialToDoc(official, tenantId, false)
-
+	}, official.Version)
 	if err != nil {
-		MetricsErrors(tenantId, "officials", 1)
-		return fmt.Errorf("Failed to convert official to document.  Reason: %v", err)
+		return err
 	}
-
-	doc.TenantId = tenantId
-
-	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
-	defer cancel()
-	conditional, conflictErr := ConditionalFilter(ctx, oc.Coll, filter, official.Version)
-	if conflictErr != nil {
-		return conflictErr
+	update := bson.M{
+		"phone":   official.Phone,
+		"email":   official.Email,
+		"address": official.Address,
 	}
-	filter = conditional
+	if official.AssociationIDs != nil {
+		ids, err := ValidateOfficialAssociationIDs(ctx, oc.Coll.Database(), tenantId, official.AssociationIDs)
+		if err != nil {
+			return err
+		}
+		update["associationIds"] = ids
+	}
 
 	trace := NewWriteTrace(ctx, "official.update", oc.Coll.Name(), tenantId, "", "", nil)
-	result, writeErr := oc.Coll.ReplaceOne(ctx, filter, doc)
+	result, writeErr := oc.Coll.UpdateOne(ctx, filter, bson.M{"$set": update})
 	if writeErr != nil {
 		trace.Failure(writeErr, nil, "failed")
 		MetricsErrors(tenantId, "officials", 1)
@@ -3885,7 +3853,12 @@ func (oc *OfficialCollection) GetOfficialsNames(tenantId string) ([]OfficialName
 			return []OfficialName{}, fmt.Errorf("failed to decode official document. Reason: %v", err)
 		}
 
-		result = append(result, OfficialName{Name: doc.FirstName + " " + doc.LastName})
+		official := oc.convDocToOfficial(doc)
+		result = append(result, OfficialName{
+			Name:           doc.FirstName + " " + doc.LastName,
+			OfficialId:     official.Id,
+			AssociationIDs: official.AssociationIDs,
+		})
 		totalOfficials++
 	}
 
@@ -6714,6 +6687,7 @@ func gameOfficialsForRead(doc model.GameDoc) []model.GameOfficialDoc {
 				ctx,
 				db,
 				doc.TenantId,
+				"",
 				&result[i],
 			); err != nil {
 				// Retain the saved snapshot if resolution fails.
@@ -6736,7 +6710,7 @@ func gameOfficialsForRead(doc model.GameDoc) []model.GameOfficialDoc {
 
 // resolveGameOfficial uses tenant-scoped IDs for new assignments and supports names
 // only for the legacy input path. The server supplies the canonical name snapshot.
-func resolveGameOfficial(ctx context.Context, db *mongo.Database, tenantId string, assignment *model.GameOfficialDoc) error {
+func resolveGameOfficial(ctx context.Context, db *mongo.Database, tenantId, association string, assignment *model.GameOfficialDoc) error {
 	assignment.OfficialId = strings.TrimSpace(assignment.OfficialId)
 	assignment.Name = strings.TrimSpace(assignment.Name)
 	if assignment.OfficialId == "Unassigned" {
@@ -6760,12 +6734,7 @@ func resolveGameOfficial(ctx context.Context, db *mongo.Database, tenantId strin
 		}
 		filter["firstName"], filter["lastName"] = parts[0], parts[len(parts)-1]
 	}
-	var official struct {
-		OfficialId int64  `bson:"officialId"`
-		Id         int64  `bson:"id"`
-		FirstName  string `bson:"firstName"`
-		LastName   string `bson:"lastName"`
-	}
+	var official OfficialDoc
 	err := db.Collection("officials").FindOne(ctx, filter,
 		options.FindOne().SetCollation(&options.Collation{Locale: "en", Strength: 2})).Decode(&official)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -6773,6 +6742,19 @@ func resolveGameOfficial(ctx context.Context, db *mongo.Database, tenantId strin
 	}
 	if err != nil {
 		return fmt.Errorf("look up official for role %q: %w", assignment.Title, err)
+	}
+	if association != "" && len(official.AssociationIDs) > 0 && !assignment.AssociationOverride {
+		count, err := db.Collection("associations").CountDocuments(ctx, bson.M{
+			"tenantId": tenantId,
+			"id":       bson.M{"$regex": "(^|,)\\s*" + regexp.QuoteMeta(association) + "\\s*(,|$)"},
+			"_id":      bson.M{"$in": official.AssociationIDs},
+		})
+		if err != nil {
+			return fmt.Errorf("check official association for role %q: %w", assignment.Title, err)
+		}
+		if count == 0 {
+			return fmt.Errorf("%s %s is not linked to %s. Replace or expressly keep the official for %s", official.FirstName, official.LastName, association, assignment.Title)
+		}
 	}
 	id := official.OfficialId
 	if id == 0 {
@@ -6850,7 +6832,7 @@ func prepareGameOfficials(
 			}
 		}
 
-		if unchanged {
+		if unchanged && previous.Association == doc.Association {
 			continue
 		}
 
@@ -6858,6 +6840,7 @@ func prepareGameOfficials(
 			ctx,
 			db,
 			doc.TenantId,
+			doc.Association,
 			&result[i],
 		); err != nil {
 			return err

@@ -10,6 +10,7 @@ import (
 )
 
 type mobileAssociationOption struct {
+	ObjectID  string   `json:"objectId,omitempty"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Assignors []string `json:"assignors"`
@@ -100,7 +101,11 @@ func MobileCatalog(w http.ResponseWriter, r *http.Request) {
 		for _, entry := range association.AssignorContacts {
 			names = append(names, entry.Name)
 		}
-		choices = append(choices, mobileAssociationOption{ID: association.Id, Name: association.Name, Assignors: mobileUniqueNames(names)})
+		choice := mobileAssociationOption{ID: association.Id, Name: association.Name, Assignors: mobileUniqueNames(names)}
+		if id, ok := association.ObjectID.ObjectIDOK(); ok {
+			choice.ObjectID = id.Hex()
+		}
+		choices = append(choices, choice)
 	}
 	sort.Slice(choices, func(i, j int) bool { return choices[i].ID < choices[j].ID })
 	names := []string{}
