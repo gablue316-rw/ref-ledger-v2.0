@@ -1,3 +1,4 @@
+import {officialAssociationPicker} from "./official-associations.js";
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
 import {responseError} from './game-data.js';
@@ -17,7 +18,7 @@ async function request(url,method='GET',data){
  return result.data;
 }
 
-export function createCatalogManagement(type,root,onChanged,send=request){
+export function createCatalogManagement(type,root,onChanged,send=request,loadAssociations){
  const definition=definitions[type];
  let canWrite=false,busy=false,generation=0,records=[],dialog=null;
  const url=(action,item)=>{const target=new URL(`/api/mobile/catalog/${action}/${type}`,config.apiBase);if(item)target.searchParams.set('id',id(type,item));return target.href;};
@@ -121,6 +122,7 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    if(type==='site'&&key==='zip')input.maxLength=20;
    label.append(input);form.append(label);
   }
+  let associationPicker;
   let assignorList;
   if(type==='association'){
    const group=element('fieldset');
@@ -161,6 +163,8 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    event.preventDefault();if(saving||!form.reportValidity())return;
    const values=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
    for(const [key,label,required] of definition.fields)if(required&&!values[key]){error.textContent=`${label} is required.`;return;}
+   if(type==='official'&&loadAssociations&&!associationPicker)return;
+   if(associationPicker)values.associationIds=associationPicker.values();
    if(assignorList){
     values.assignorContacts=[...assignorList.children].map(row=>{
      const [name,phone,email]=row.querySelectorAll('input');
@@ -175,6 +179,14 @@ export function createCatalogManagement(type,root,onChanged,send=request){
    }catch(saveError){if(current!==generation)return;error.textContent=saveError.message||'Unable to save. Please retry.';saving=false;busy=false;controls();render();for(const control of form.elements)control.disabled=false;}
   };
   dialog.showModal();form.querySelector('input')?.focus();
+  if(type==='official'&&loadAssociations){
+   save.disabled=true;
+   loadAssociations().then(associations=>{
+    if(dialog!==editor)return;
+    associationPicker=officialAssociationPicker(associations,record?.associationIds||[]);
+    form.insertBefore(associationPicker.element,error);save.disabled=false;
+   }).catch(loadError=>{if(dialog===editor)error.textContent=loadError.message;});
+  }
  }
  if(search)search.oninput=render;
  add.onclick=()=>openForm(null);refresh.onclick=load;

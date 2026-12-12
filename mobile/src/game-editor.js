@@ -1,3 +1,4 @@
+import {eligibleOfficial,officialAssociationPicker} from "./official-associations.js";
 import {loadCatalog,bindGameCatalog} from './catalog.js';
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
@@ -63,11 +64,13 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    rolesBox.replaceChildren(element('legend','Officials'));
    for(const assignment of assignments){
     const label=element('label',assignment.title),select=element('select');select.append(new Option('Unassigned',''));
-    for(const official of directory||[])select.append(new Option(`${official.FirstName} ${official.LastName}`,String(official.Id)));
+    for(const official of directory||[]){
+     if(eligibleOfficial(official,inputs.Association.value,catalog.associations))select.append(new Option(`${official.FirstName} ${official.LastName}`,String(official.Id)));
+    }
     if(assignment.officialId && ![...select.options].some(o=>o.value===assignment.officialId))select.append(new Option(assignment.name||'Saved official',assignment.officialId));
     // Preserve historical snapshots until a user changes the assignment.
     select.value=assignment.officialId||'';
-    select.onchange=()=>{assignment.officialId=select.value;assignment.name=select.value?select.selectedOptions[0].textContent:'Unassigned';};
+    select.onchange=()=>{assignment.officialId=select.value;assignment.name=select.value?select.selectedOptions[0].textContent:'Unassigned';renderRoles();};
     label.append(select);
     if(snapshot.canWrite)label.append(addCatalogButton('official',()=>openCatalogForm('official',assignment,select)));
     rolesBox.append(label);
@@ -141,6 +144,14 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     }
     controls[name]=input;label.append(input);childForm.append(label);
    }
+   let associationPicker;
+   if(type==='official'){
+    const code=inputs.Association.value;
+    const objectId=catalog.associations.find(item=>item.id===code)?.objectId;
+    if(code&&!objectId){note.textContent='Unable to link an official to '+code+'.';return;}
+    associationPicker=officialAssociationPicker(catalog.associations,[],objectId);
+    childForm.append(associationPicker.element);
+   }
    if(type==='assignor'){
     const selected=inputs.Association.value;
     const help=element('p',selected?`This assignor will be added to ${selected}.`:'Select an association in the game form first.');
@@ -149,7 +160,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    childForm.append(error,actions);child.append(childForm);document.body.append(child);
    let pendingLevel=null,createdValues=null,busy=false;
    const setError=message=>{error.textContent=message||'';};
-   const setBusy=value=>{busy=value;for(const control of childForm.elements)control.disabled=value;};
+   const setBusy=value=>{busy=value;for(const control of childForm.elements)control.disabled=value;associationPicker?.setDisabled(value);};
    const close=(force=false)=>{if(busy&&!force)return;child.close();child.remove();origin?.focus();};
    cancel.onclick=close;
    child.addEventListener('cancel',event=>{event.preventDefault();close();});
@@ -221,6 +232,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
       await request(catalogURL('create'),'POST',values);
       createdValues={sport:values.sport};
      }else{
+      if(associationPicker)values.associationIds=associationPicker.values();
       const payload=type==='assignor'?{association:inputs.Association.value,name:values.name}:values;
       const record=await request(catalogURL('create'),'POST',payload);
       createdValues=type==='official'?{id:record?.Id??record?.id,firstName:values.firstName,lastName:values.lastName}:values;
@@ -238,6 +250,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    if((type==='sport'||type==='level')&&!controls.sport.options.length)setError('No eligible sport options are available.');
   }
   inputs.Sport.onchange=loadRoles;
+  inputs.Association.addEventListener('change',renderRoles);
   const notesLabel=element('label','Notes'),notes=element('textarea');notes.name='Notes';notes.value=game.Notes||'';notes.maxLength=snapshot.notesLimit;notes.rows=4;notesLabel.className='wide';notesLabel.append(notes);form.append(notesLabel);
   const warning=element('p','Dropdowns use your account settings. Choose a level to fill its game fee. Record payments on the website. Cancelling a game clears all fees.');warning.className='wide';form.append(warning);
   const save=element('button',creating?'Add game':'Save changes');save.type='submit';form.append(save);
@@ -249,8 +262,13 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    e.preventDefault();if(working||rolesLoading||rolesFailed||!form.reportValidity())return;
    const values=Object.fromEntries(new FormData(form));
    if(values.Status==='Cancelled'&&game.Status!=='Cancelled'&&!confirm('Cancel this game and set all fees to zero?'))return;
+   const conflicts=creating?assignments.filter(assignment=>!eligibleOfficial(
+    directory.find(official=>String(official.Id)===assignment.officialId), inputs.Association.value, catalog.associations
+   )):[];
+   if(conflicts.length&&!confirm('Keep these officials outside the game association?\n'+conflicts.map(item=>item.name).join('\n')))return;
+   const updates=assignments.map(assignment=>({...assignment,associationOverride:conflicts.includes(assignment)}));
    lock(true);note.textContent='Saving changes…';
-   try{await request(url,creating?'POST':'PUT',{game:buildGame(game,values,assignments),...(creating?{}:{version:snapshot.version})});await finish(creating?'Game added successfully. Adjust the filters if it is not shown.':'Game updated successfully.');}
+   try{await request(url,creating?'POST':'PUT',{game:buildGame(game,values,updates),...(creating?{}:{version:snapshot.version})});await finish(creating?'Game added successfully. Adjust the filters if it is not shown.':'Game updated successfully.');}
    catch(error){note.textContent=error.message;lock(false);}
   };
   remove.onclick=async()=>{

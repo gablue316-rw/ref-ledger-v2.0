@@ -761,6 +761,7 @@ func DownloadOfficialsTemplateHandler(w http.ResponseWriter, r *http.Request) {
 		"phone",
 		"email",
 		"address",
+		"associations",
 	}
 
 	if err := csvWriter.Write(headers); err != nil {
@@ -772,21 +773,13 @@ func DownloadOfficialsTemplateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	/*
-		Optional example row.
-
-		This also demonstrates how encoding/csv automatically handles
-		an address containing a comma by surrounding the field with quotes.
-
-		Remove this section if you want the downloaded template to contain
-		only the header row.
-	*/
 	exampleRow := []string{
 		"John",
 		"Smith",
 		"404-555-1212",
 		"john.smith@example.com",
 		"123 Main Street, Suite 200",
+		"MSO,GOLLC",
 	}
 
 	if err := csvWriter.Write(exampleRow); err != nil {
@@ -1151,11 +1144,13 @@ type GamesCommitResponse struct {
 }
 
 type OfficialImportData struct {
-	FirstName string `json:"firstName" bson:"firstName"`
-	LastName  string `json:"lastName" bson:"lastName"`
-	Phone     string `json:"phone" bson:"phone"`
-	Email     string `json:"email" bson:"email"`
-	Address   string `json:"address" bson:"address"`
+	Associations   string               `json:"associations" bson:"associations"`
+	AssociationIDs []primitive.ObjectID `json:"-" bson:"associationIds"`
+	FirstName      string               `json:"firstName" bson:"firstName"`
+	LastName       string               `json:"lastName" bson:"lastName"`
+	Phone          string               `json:"phone" bson:"phone"`
+	Email          string               `json:"email" bson:"email"`
+	Address        string               `json:"address" bson:"address"`
 }
 
 type OfficialPreviewRow struct {
@@ -1517,6 +1512,9 @@ func validateOfficialsCSVHeader(header []string) error {
 		"address",
 	}
 
+	if len(header) == len(expected)+1 {
+		expected = append(expected, "associations")
+	}
 	if len(header) != len(expected) {
 		return fmt.Errorf("invalid CSV header: expected %d columns but found %d",
 			len(expected),
@@ -2084,11 +2082,11 @@ func buildOfficialPreviewRow(rowNumber int, record []string) OfficialPreviewRow 
 		Errors:    make([]string, 0),
 	}
 
-	if len(record) != 5 {
+	if len(record) != 5 && len(record) != 6 {
 		row.Errors = append(
 			row.Errors,
 			fmt.Sprintf(
-				"Expected 5 columns but found %d",
+				"Expected 5 or 6 columns but found %d",
 				len(record),
 			),
 		)
@@ -2106,11 +2104,12 @@ func buildOfficialPreviewRow(rowNumber int, record []string) OfficialPreviewRow 
 	}
 
 	row.Data = OfficialImportData{
-		FirstName: strings.TrimSpace(record[0]),
-		LastName:  strings.TrimSpace(record[1]),
-		Phone:     strings.TrimSpace(record[2]),
-		Email:     strings.TrimSpace(record[3]),
-		Address:   strings.TrimSpace(record[4]),
+		FirstName:    strings.TrimSpace(record[0]),
+		LastName:     strings.TrimSpace(record[1]),
+		Phone:        strings.TrimSpace(record[2]),
+		Email:        strings.TrimSpace(record[3]),
+		Address:      strings.TrimSpace(record[4]),
+		Associations: csvColumn(record, 5),
 	}
 
 	if row.Data.FirstName == "" {
@@ -3033,11 +3032,12 @@ func CommitOfficialsImportHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		official := database.Official{
-			FirstName: data.FirstName,
-			LastName:  data.LastName,
-			Phone:     data.Phone,
-			Email:     data.Email,
-			Address:   data.Address,
+			AssociationIDs: data.AssociationIDs,
+			FirstName:      data.FirstName,
+			LastName:       data.LastName,
+			Phone:          data.Phone,
+			Email:          data.Email,
+			Address:        data.Address,
 		}
 
 		err = oc.AddWithContext(r.Context(), official, tId)
@@ -4403,6 +4403,20 @@ func PreviewOfficialsImportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	csvReader.FieldsPerRecord = len(header)
+	associationsByCode := make(map[string]primitive.ObjectID)
+	if len(header) == 6 {
+		associations, err := ac.GetAssociationsDirectory(tId)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "Unable to load associations.")
+			return
+		}
+		for _, association := range associations {
+			if !association.ObjectID.IsZero() {
+				associationsByCode[association.Id] = association.ObjectID
+			}
+		}
+	}
 	rows := make([]OfficialPreviewRow, 0)
 
 	/* Used to detect duplicates inside the uploaded CSV file. */
@@ -4446,6 +4460,24 @@ func PreviewOfficialsImportHandler(w http.ResponseWriter, r *http.Request) {
 			csvRowNumber,
 			record,
 		)
+
+		if value := strings.TrimSpace(previewRow.Data.Associations); value != "" {
+			records, err := csv.NewReader(strings.NewReader(value)).ReadAll()
+			if err != nil || len(records) != 1 {
+				previewRow.Errors = append(previewRow.Errors, "Invalid list of association codes.")
+			} else {
+				for _, value := range records[0] {
+					code := strings.TrimSpace(value)
+					id, found := associationsByCode[code]
+					if !found {
+						previewRow.Errors = append(previewRow.Errors, fmt.Sprintf("Unknown association code: %s", code))
+						continue
+					}
+					previewRow.Data.AssociationIDs = append(previewRow.Data.AssociationIDs, id)
+				}
+			}
+			previewRow.Valid = len(previewRow.Errors) == 0
+		}
 
 		nameKey := normalizeOfficialName(
 			previewRow.Data.FirstName,
@@ -8942,7 +8974,7 @@ func dataExportHeader(name string) []string {
 	case "associations":
 		return []string{"associationId", "associationName", "contactName", "contactNumber", "contactEmail", "assignorContacts"}
 	case "officials":
-		return []string{"firstname", "lastname", "phone", "email", "address"}
+		return []string{"firstname", "lastname", "phone", "email", "address", "associations"}
 	case "sites":
 		return []string{"sitename", "street", "city", "state", "zip", "contactname", "contactnumber", "contactemail"}
 	case "games":
@@ -8979,7 +9011,7 @@ func dataExportRow(name string, doc bson.M) ([]string, error) {
 		}
 		row = []string{get("id", "associationId"), get("name", "associationName"), get("contact", "contactName"), get("phone", "contactNumber"), get("email", "contactEmail"), string(encoded)}
 	case "officials":
-		row = []string{get("firstName"), get("lastName"), get("phone"), get("email"), get("address")}
+		row = []string{get("firstName"), get("lastName"), get("phone"), get("email"), get("address"), get("associations")}
 	case "sites":
 		street := get("street")
 		if street == "" {
@@ -9081,6 +9113,30 @@ func dataExportRow(name string, doc bson.M) ([]string, error) {
 	return row, nil
 }
 
+// officialExportAssociations writes an inner CSV record for the association list.
+func officialExportAssociations(doc bson.M, codes map[primitive.ObjectID]string) (string, error) {
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	var official database.OfficialDoc
+	if err := bson.Unmarshal(raw, &official); err != nil {
+		return "", err
+	}
+	fields := make([]string, 0, len(official.AssociationIDs))
+	for _, id := range official.AssociationIDs {
+		code, found := codes[id]
+		if !found {
+			return "", fmt.Errorf("an association for %s %s no longer exists; update the official before exporting", official.FirstName, official.LastName)
+		}
+		if strings.ContainsAny(code, "\",\r\n") || (code != "" && strings.ContainsRune("=+@-\t", rune(code[0]))) {
+			code = "\"" + strings.ReplaceAll(code, "\"", "\"\"") + "\""
+		}
+		fields = append(fields, code)
+	}
+	return strings.Join(fields, ","), nil
+}
+
 func ExportRecordsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -9136,6 +9192,24 @@ func ExportRecordsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	db := database.Client.Database(database.GetMongoDbName())
 	for _, name := range names {
+		var associationCodes map[primitive.ObjectID]string
+		if name == "officials" {
+			var associations []database.AssociationDoc
+			cursor, readErr := db.Collection("associations").Find(ctx, bson.M{"tenantId": tId})
+			if readErr != nil {
+				err = readErr
+				break
+			}
+			if err = cursor.All(ctx, &associations); err != nil {
+				break
+			}
+			associationCodes = make(map[primitive.ObjectID]string, len(associations))
+			for _, association := range associations {
+				if id, ok := association.ObjectID.ObjectIDOK(); ok {
+					associationCodes[id] = association.Id
+				}
+			}
+		}
 		var destination io.Writer = file
 		if archive != nil {
 			destination, err = archive.Create(prefix + "-" + name + ".csv")
@@ -9158,6 +9232,12 @@ func ExportRecordsHandler(w http.ResponseWriter, r *http.Request) {
 			var doc bson.M
 			if err = cursor.Decode(&doc); err != nil {
 				break
+			}
+			if name == "officials" {
+				doc["associations"], err = officialExportAssociations(doc, associationCodes)
+				if err != nil {
+					break
+				}
 			}
 			var row []string
 			row, err = dataExportRow(name, doc)

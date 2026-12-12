@@ -1592,6 +1592,10 @@ let pageReady = false;
 let rolesReady = false;
 let officialsDirectory = [];
 let officialsLoadError = "";
+let officialAssociationIDs = new Map();
+document.addEventListener("inlineOfficialCreated", event => {
+    officialsDirectory.push(event.detail);
+});
 let roleFields = [];
 let roleRequest = 0;
 let roleAbortController = null;
@@ -1730,6 +1734,7 @@ function appendOfficialOption(select, official, value) {
     const option = new Option(official.name, value);
     option.dataset.officialId = official.officialId;
     option.dataset.name = official.name;
+    option.dataset.associationIds = JSON.stringify(official.associationIds || []);
     select.add(option);
     return option;
 }
@@ -1807,6 +1812,7 @@ function renderOfficialFields(roles, savedAssignments) {
             }
         }
         select.disabled = Boolean(preserved);
+        select.addEventListener("change", filterGameOfficials);
         group.append(label, select);
         container.appendChild(group);
         roleFields.push({
@@ -1816,6 +1822,7 @@ function renderOfficialFields(roles, savedAssignments) {
             preserved: Boolean(preserved)
         });
     });
+    filterGameOfficials();
     matchAssignorWidth();
 }
 async function loadSportOfficialRoles(sport, game = null) {
@@ -1877,10 +1884,32 @@ async function loadSportOfficialRoles(sport, game = null) {
     }
 }
 
+function filterGameOfficials() {
+    const association = document.getElementById("association").value;
+    const objectID = document.getElementById("association").selectedOptions[0]?.dataset.objectId || officialAssociationIDs.get(association);
+    for (const {select} of roleFields) {
+        for (const option of select.options) {
+            const ids = JSON.parse(option.dataset.associationIds || "[]");
+            const mismatched = !!association && ids.length > 0 && !ids.includes(objectID);
+            const savedOnly = option.value.startsWith("saved:");
+            option.hidden = (mismatched || savedOnly) && !option.selected;
+            option.disabled = option.hidden;
+            option.dataset.mismatched = String(mismatched);
+            option.textContent = option.dataset.name + (mismatched ? " (outside association)" : "");
+        }
+    }
+}
+
 function collectOfficialAssignments() {
     validateGameSport();
     if (!rolesReady || !document.getElementById("sport").value) throw new Error(
         "Select a sport and wait for its official roles to load.");
+    const conflicts = isUpdateMode ? [] : roleFields.filter(({select}) =>
+        select.selectedOptions[0]?.dataset.mismatched === "true");
+    if (conflicts.length && !window.confirm("Keep these officials outside the game association?\n" +
+        conflicts.map(({select}) => select.selectedOptions[0].dataset.name).join("\n"))) {
+        throw new Error("Choose eligible officials or confirm the override before saving.");
+    }
     return roleFields.map(({
         role,
         assignment,
@@ -1896,7 +1925,8 @@ function collectOfficialAssignments() {
             title: assignment?.title || role.title,
             displayOrder: assignment?.displayOrder ?? role.displayOrder,
             officialId: option?.dataset.officialId || "",
-            name: option?.dataset.name || "Unassigned"
+            name: option?.dataset.name || "Unassigned",
+            associationOverride: conflicts.some(field => field.select === select)
         };
     });
 }
@@ -1976,6 +2006,7 @@ async function loadAssignors(savedAssignor = "Unassigned") {
 }
 document.getElementById("association").addEventListener("change", () => {
     loadAssignors();
+    filterGameOfficials();
 });
 async function loadAssociations() {
     try {
@@ -1984,7 +2015,7 @@ async function loadAssociations() {
             throw new Error("Failed to load associations");
         }
         const associations = await response.json();
-        console.log(associations);
+        officialAssociationIDs = new Map(associations.map(association => [association.id, association.objectId]));
         const dropdowns = [
             "association"
         ];
@@ -1996,6 +2027,7 @@ async function loadAssociations() {
             associations.forEach(assoc => {
                 const option = document.createElement("option");
                 option.value = assoc.id;
+                option.dataset.objectId = assoc.objectId || "";
                 option.textContent = assoc.id;
                 select.appendChild(option);
             });
@@ -2143,6 +2175,7 @@ async function loadOfficials() {
             const rawId = official.officialId ?? official.OfficialId ?? official.id ?? official
                 .Id ?? "";
             return {
+                associationIds: official.associationIds || [],
                 officialId: rawId === 0 || rawId === "0" ? "" : String(rawId),
                 name: typeof official === "string" ? official : String(official.name ?? official
                     .Name ??
@@ -3242,6 +3275,7 @@ $('importBtn').onclick = async () => {
 updateFileControls();
 restoreLastFile();
         </script>
+        <script src="/components/official-associations.js"></script>
         <script src="/components/inline-catalog.js"></script>
     </body>
 </html>
