@@ -64,7 +64,7 @@ const catalogs=Object.fromEntries([['officials','official'],['associations','ass
  if(type==='official'){await refreshOfficialFilter(current);return;}
  const catalog=await loadCatalog();
  if(current===generation)gameFilters.updateCatalog(catalog);
-})]));
+},undefined,async()=>(await loadCatalog()).associations)]));
 const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
 function showPage(page){
  activePage=page;closeMenu();

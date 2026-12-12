@@ -416,14 +416,15 @@ tr:nth-child(even) {
             <ol>
                 <li>Download the Officials CSV template.</li>
                 <li>Open the template in Excel, Google Sheets, or another spreadsheet program.</li>
-                <li>Enter one official per row.</li>
+                <li>Replace or remove the example row, then enter one official per row.</li>
                 <li>Do not change the column headings.</li>
                 <li>Save or export the completed file as CSV.</li>
                 <li>Select the file below and preview it before importing.</li>
             </ol>
 
             <div class="template-format">
-                <code>firstName,lastName,phone,email,address</code>
+                <code>firstName,lastName,phone,email,address,associations</code>
+                <p>The optional associations column accepts a quoted list of account association codes, such as "MSO,GOLLC". Leave it blank for None.</p>
             </div>
         </div>
 
@@ -532,6 +533,7 @@ tr:nth-child(even) {
                         <th>Phone</th>
                         <th>Email</th>
                         <th>Address</th>
+                        <th>Associations</th>
                         <th>Errors</th>
                     </tr>
                 </thead>
@@ -1001,7 +1003,8 @@ function displayPreview(result) {
 
         appendCell(
             tableRow,
-            getValue(data, "address", "Address")
+            getValue(data, "address", "Address"),
+            getValue(data, "associations", "Associations")
         );
 
         const errorCell =

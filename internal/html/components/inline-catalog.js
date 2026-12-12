@@ -108,6 +108,7 @@
     const saveButton = document.getElementById("inlineCatalogSave");
     const activateButton = document.getElementById("inlineCatalogActivate");
     let activeType = "";
+    let officialAssociations = null;
     let originSelect = null;
     let pendingLevel = null;
     let afterSave = null;
@@ -150,8 +151,8 @@
     decorateControls();
 
     function selectedAssociation(select) {
-        if (select.id === "association") return select.value.trim();
-        if (select.id === "editAssociation") return select.value.trim();
+        if (select?.id === "association") return select.value.trim();
+        if (select?.id === "editAssociation") return select.value.trim();
         const editAssociation = document.getElementById("editAssociation");
         if (editAssociation) return editAssociation.value.trim();
         return document.getElementById("association")?.value.trim() || "";
@@ -257,6 +258,7 @@
         originSelect = select;
         afterSave = onSaved;
         pendingLevel = null;
+        officialAssociations = null;
         form.reset();
         fields.innerHTML = formHTML[activeType];
         for (const input of fields.querySelectorAll("input")) {
@@ -265,6 +267,7 @@
         title.textContent = `New ${names[activeType]}`;
         saveButton.textContent = activeType === "sport" ? "Activate & select" : "Save";
         saveButton.hidden = false;
+        saveButton.disabled = false;
         activateButton.hidden = true;
         setError("");
         if (activeType === "assignor" && !selectedAssociation(originSelect)) {
@@ -276,6 +279,16 @@
         try {
             if (activeType === "level" || activeType === "sport") {
                 await loadSportOptions(activeType, selectedSport(originSelect));
+            } else if (activeType === "official") {
+                saveButton.disabled = true;
+                const code = originSelect ? selectedAssociation(originSelect) : "";
+                const associations = await OfficialAssociations.load();
+                if (!dialog.open || activeType !== "official" || originSelect !== select) return;
+                const required = associations.find(item => item.id === code || item.id.split(",").some(id => id.trim() === code))?.objectId;
+                if (code && !required) throw new Error("Unable to link the official to " + code + ".");
+                officialAssociations = OfficialAssociations.picker(associations, [], required);
+                fields.append(officialAssociations.element);
+                saveButton.disabled = false;
             }
         } catch (error) {
             setError(error.message);
@@ -319,11 +332,16 @@
             const option = new Option(fullName, `inline:${official.id || fullName}`);
             option.dataset.officialId = official.id || "";
             option.dataset.name = fullName;
+            option.dataset.associationIds = JSON.stringify(official.associationIds || []);
             select.add(option);
         });
         const selectedOption = Array.from(originSelect.options).find(option =>
             option.dataset.name?.trim().toLowerCase() === fullName.toLowerCase());
         if (selectedOption) originSelect.value = selectedOption.value;
+        originSelect.dispatchEvent(new Event("change", {bubbles: true}));
+        document.dispatchEvent(new CustomEvent("inlineOfficialCreated", {detail: {
+            officialId: official.id, name: fullName, associationIds: official.associationIds
+        }}));
     }
 
     async function refreshOfficials(values) {
@@ -336,6 +354,7 @@
         appendOfficialToGameForm({
             firstName: values.firstName,
             lastName: values.lastName,
+            associationIds: official?.associationIds || values.associationIds,
             id: official ? String(official.officialId ?? official.OfficialId ?? official.id ?? official.Id ?? "") : ""
         });
     }
@@ -360,12 +379,18 @@
             if (!Array.isArray(records)) throw new Error("Unable to refresh associations.");
             const associations = records.map(item => ({
                 id: String(item.id ?? item.Id ?? "").trim(),
-                name: String(item.name ?? item.Name ?? "").trim()
+                name: String(item.name ?? item.Name ?? "").trim(),
+                objectId: item.objectId
             })).filter(item => item.id);
             const placeholder = originSelect.options[0]?.textContent || "Select Association";
             originSelect.replaceChildren(new Option(placeholder, ""));
-            associations.forEach(item => originSelect.add(new Option(item.name || item.id, item.id)));
+            associations.forEach(item => {
+                const option = new Option(item.name || item.id, item.id);
+                option.dataset.objectId = item.objectId || "";
+                originSelect.add(option);
+            });
             selectOption(originSelect, values.id);
+            originSelect.dispatchEvent(new Event("change", {bubbles: true}));
             const assignorSelect = document.getElementById(originSelect.id === "association"
                 ? "assignor" : "editAssignor");
             if (assignorSelect) {
@@ -495,7 +520,7 @@
     }
 
     async function submitForm() {
-        if (busy || !form.reportValidity()) return;
+        if (busy || (activeType === "official" && !officialAssociations) || !form.reportValidity()) return;
         const values = formValues();
         setError("");
         toggleBusy(true);
@@ -519,6 +544,7 @@
             } else {
                 const payload = Object.fromEntries(Object.entries(values).map(([key, value]) =>
                     [key, String(value).trim()]));
+                if (activeType === "official") payload.associationIds = officialAssociations.values();
                 const endpoint = {
                     official: "/api/officials",
                     site: "/api/sites",

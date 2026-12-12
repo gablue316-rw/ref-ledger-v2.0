@@ -1,3 +1,4 @@
+import {eligibleOfficial} from "./official-associations.js";
 import {loadCatalog,bindBulkCatalog} from './catalog.js';
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
@@ -61,7 +62,9 @@ export async function bulkGames(games,mode,onChanged){
     for(const role of (definitions.roles||[]).filter(r=>r.active)){
      const label=el('label'),check=el('input');check.type='checkbox';check.className='apply-field';check.setAttribute('aria-label',`Apply official for ${role.title}`);label.append(check,document.createTextNode(`Change ${role.title}`));
      const select=el('select');select.disabled=true;select.setAttribute('aria-label',`Official for ${role.title}`);select.append(new Option('Unassigned',''));
-     for(const official of directory||[])select.append(new Option(`${official.FirstName} ${official.LastName}`,String(official.Id)));
+     for(const official of directory||[]){
+      if(games.every(game=>eligibleOfficial(official,game.Association,catalog.associations)))select.append(new Option(`${official.FirstName} ${official.LastName}`,String(official.Id)));
+     }
      check.onchange=()=>{select.disabled=!check.checked;if(check.checked)officialChanges.set(role.roleId,{role,select});else officialChanges.delete(role.roleId);};label.append(select);officials.append(label);
     }
     form.append(officials);
