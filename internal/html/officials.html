@@ -472,7 +472,7 @@ input:focus-visible {
                     Export Officials
                 </h2>
                 <p class="help">
-                    Export all officials to a CSV file, including first name, last name, phone, email, and address.
+                    Export all officials to a CSV file, including contact information and association codes.
                 </p>
                 <div class="field">
                     <label for="exportPrefix">
@@ -527,7 +527,8 @@ input:focus-visible {
                         No file selected.
                     </p>
                     <p class="csv-help">
-                        CSV columns: firstname,lastname,phone,email,address. First and last names are required. Files must be no larger than 5 MB.
+                        CSV columns are firstname, lastname, phone, email, address, and optional associations. Put multiple association codes in one quoted field, for example "MSO,GOLLC". A blank field means None. Files must be no larger than 5 MB.
+                        Replace or remove the example row before importing.
                     </p>
                     <div class="buttons">
                         <button class="btn blue" disabled="" id="previewBtn">
@@ -596,6 +597,7 @@ input:focus-visible {
                                         <th>
                                             Address
                                         </th>
+                                        <th>Associations</th>
                                         <th>
                                             Errors
                                         </th>
@@ -761,6 +763,7 @@ input:focus-visible {
                                 <th>
                                     Address
                                 </th>
+                                <th>Associations</th>
                             </tr>
                         </thead>
                         <tbody id="registryBody">
@@ -811,14 +814,18 @@ input:focus-visible {
         </main>
         <script src="/components/navbar.js?v=12">
         </script>
+        <script src="/components/official-associations.js"></script>
         <script>
             'use strict';
 const $ = id => document.getElementById(id);
 const fields = ['firstName', 'lastName', 'phone', 'email', 'address'];
 const labels = ['First Name', 'Last Name', 'Phone', 'Email', 'Address'];
 // Shared Settings CSV format and column order.
-const officialCSVHeaders = ['firstname', 'lastname', 'phone', 'email', 'address'];
+const officialCSVHeaders = ['firstname', 'lastname', 'phone', 'email', 'address', 'associations'];
 let officials = [];
+let associationChoices;
+let entryAssociations;
+let editAssociations;
 let visible = [];
 let selected = new Set();
 let editingOfficial = null;
@@ -837,7 +844,7 @@ function officialName(official) {
 function officialCSVColumnMap(headers) {
     const mapped = headers.map(header => {
         const index = officialCSVHeaders.indexOf(header.trim().toLowerCase());
-        return index >= 0 ? fields[index] : header.trim().toLowerCase();
+        return index >= 0 && index < fields.length ? fields[index] : header.trim().toLowerCase();
     });
     if (new Set(mapped).size !== mapped.length || fields.some(key => !mapped.includes(key))) {
         throw new Error('CSV headers must include: ' + officialCSVHeaders.join(', '));
@@ -863,6 +870,18 @@ function fieldControls(container, prefix) {
 }
 fieldControls('entryFields', 'entry_');
 fieldControls('editFields', 'edit_');
+async function loadAssociationChoices() {
+    associationChoices = await OfficialAssociations.load();
+    showEntryAssociations();
+    if (officials.length) render();
+}
+function showEntryAssociations() {
+    entryAssociations?.element.remove();
+    entryAssociations = OfficialAssociations.picker(associationChoices);
+    $('entryFields').append(entryAssociations.element);
+}
+loadAssociationChoices().catch(error => message(error.message, true));
+
 
 function message(text, error = false) {
     $('message').textContent = text;
@@ -878,6 +897,7 @@ function normalize(value) {
     // Preserve an existing API ID for updates without adding it to CSV files.
     const id = value.Id ?? value.id ?? value.ID;
     if (id !== undefined && id !== null) official.id = id;
+    official.associationIds = value.associationIds || [];
     return official;
 }
 
@@ -987,11 +1007,13 @@ function render() {
             cell(row, '').append(button);
         }
         fields.forEach(key => cell(row, official[key]));
+        cell(row, official.associationIds.map(id =>
+            associationChoices?.find(choice => choice.objectId === id)?.id || id).join(', ') || 'None');
         $('registryBody').append(row);
     }
     if (!visible.length) {
         const row = document.createElement('tr');
-        cell(row, 'No officials found.').colSpan = 8;
+        cell(row, 'No officials found.').colSpan = 9;
         $('registryBody').append(row);
     }
     $('registryCount').textContent = visible.length + ' of ' + officials.length + ' officials · ' + selected
@@ -1012,6 +1034,13 @@ $('officialForm').onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
     const official = values('entry_');
+    try {
+        if (!entryAssociations) await loadAssociationChoices();
+    } catch (error) {
+        message(error.message, true);
+        return;
+    }
+    official.associationIds = entryAssociations.values();
     if (!official.firstName || !official.lastName) {
         message('Enter both First Name and Last Name.', true);
         return;
@@ -1021,6 +1050,7 @@ $('officialForm').onsubmit = async event => {
     try {
         const result = await save(official);
         $('officialForm').reset();
+        showEntryAssociations();
         message(result || 'Official added successfully.');
         if (!$('registrySection').hidden) await refresh();
     } catch (error) {
@@ -1070,8 +1100,17 @@ $('clearSelectionBtn').onclick = () => {
     render();
 };
 
-function openEditor(official) {
+async function openEditor(official) {
     if (busy) return;
+    try {
+        if (!associationChoices) await loadAssociationChoices();
+    } catch (error) {
+        message(error.message, true);
+        return;
+    }
+    editAssociations?.element.remove();
+    editAssociations = OfficialAssociations.picker(associationChoices, official.associationIds);
+    $('editFields').append(editAssociations.element);
     editingOfficial = {
         ...official
     };
@@ -1088,6 +1127,7 @@ $('editForm').onsubmit = async event => {
     event.preventDefault();
     if (busy || !editingOfficial) return;
     const official = values('edit_');
+    official.associationIds = editAssociations.values();
     // Always submit the original identity, even if a readonly input is modified externally.
     official.version = editingOfficial.version;
     official.firstName = editingOfficial.firstName;
@@ -1182,12 +1222,18 @@ function csvValue(value) {
 $('exportBtn').onclick = async () => {
     $('exportBtn').disabled = true;
     try {
-        const all = await getOfficials();
+        const [all, associations] = await Promise.all([getOfficials(), OfficialAssociations.load()]);
+        const byID = new Map(associations.map(association => [association.objectId, association.id]));
+        const associationList = official => official.associationIds.map(id => {
+            const code = byID.get(id);
+            if (!code) throw new Error('An association for ' + officialName(official) + ' no longer exists. Update the official before exporting.');
+            return /[",\r\n]/.test(code) || /^[=+@\-\t]/.test(code) ? '"' + code.replace(/"/g, '""') + '"' : code;
+        }).join(',');
         const prefix = ($('exportPrefix').value.trim() || 'officials').replace(
             /[^a-zA-Z0-9_-]/g, '_');
         download(prefix + '_' + new Date().toISOString().slice(0, 10) + '.csv', [officialCSVHeaders
             .join(
-                ','), ...all.map(a => fields.map(k => csvValue(a[k])).join(','))
+                ','), ...all.map(a => [...fields.map(k => csvValue(a[k])), csvValue(associationList(a))].join(','))
         ].join('\r\n'));
         $('exportStatus').textContent = all.length + ' officials exported.';
     } catch (e) {
@@ -1196,7 +1242,18 @@ $('exportBtn').onclick = async () => {
         $('exportBtn').disabled = false;
     }
 };
-$('templateBtn').onclick = () => download('officials_template.csv', officialCSVHeaders.join(',') + '\r\n');
+$('templateBtn').onclick = async () => {
+    const button = $('templateBtn');
+    button.disabled = true;
+    try {
+        const template = await request('/api/import/officials/template');
+        download('officials_template.csv', template);
+    } catch (error) {
+        $('importStatus').textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+};
 // RFC 4180 style CSV parser: quoted commas, escaped quotes, CRLF and multiline fields.
 function parseCSV(text) {
     text = text.replace(/^\uFEFF/, '');
@@ -1383,6 +1440,7 @@ function renderPreview() {
         cell(row, record.line);
         cell(row, status).className = record.error ? 'error' : '';
         fields.forEach(key => cell(row, record.a[key]));
+        cell(row, record.associations || 'None');
         cell(row, record.error || (record.duplicate ?
             'First and last name already exist or are repeated in this file.' : ''));
         body.append(row);
@@ -1419,7 +1477,10 @@ $('previewBtn').onclick = async () => {
         if (!currentFile) throw new Error('Choose a CSV file first.');
         if (currentFile.size > maximumCSVSize) throw new Error(
             'CSV files must be no larger than 5 MB.');
-        const [text, existing] = await Promise.all([currentFile.text(), getOfficials()]);
+        const [text, existing, associations] = await Promise.all([
+            currentFile.text(), getOfficials(), OfficialAssociations.load()
+        ]);
+        const byCode = new Map(associations.map(association => [association.id, association.objectId]));
         if (revision !== fileRevision) return;
         const rows = parseCSV(text);
         if (!rows.length) throw new Error('The CSV file is empty.');
@@ -1435,11 +1496,24 @@ $('previewBtn').onclick = async () => {
                 'First Name and Last Name are required.';
             else if (official.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(official
                     .email)) error = 'Invalid email.';
+            const associationList = columns[header.indexOf('associations')]?.trim() || '';
+            try {
+                const records = parseCSV(associationList);
+                if (records.length > 1) throw new Error('Expected one list of association codes.');
+                official.associationIds = (records[0] || []).map(value => {
+                    const code = value.trim();
+                    if (!byCode.has(code)) throw new Error('Unknown association code: ' + code);
+                    return byCode.get(code);
+                });
+            } catch (associationError) {
+                error ||= associationError.message;
+            }
             const duplicate = !!official.firstName && !!official.lastName && seen.has(
                 officialKey(official));
             if (!error) seen.add(officialKey(official));
             return {
                 a: official,
+                associations: associationList,
                 error,
                 duplicate,
                 outcome: '',

@@ -2630,7 +2630,6 @@ async function loadOfficials() {
         }
 
         const officials = await response.json();
-        dashboardOfficials = Array.isArray(officials) ? officials : [];
         populateOfficialFilter("official", officials);
         populateOfficialFilter("eco", officials);
 
@@ -2950,7 +2949,6 @@ function confirmGameCompletion(association, gameId) {
 }
 
 
-let dashboardOfficials = null;
 let editOfficialRows = [];
 let editOfficialsReady = false;
 let editOfficialsVersion = 0;
@@ -3240,12 +3238,10 @@ document.addEventListener("click", event => {
 });
 
 async function getDashboardOfficialDirectory() {
-    if (dashboardOfficials !== null) return dashboardOfficials;
     const response = await fetch("/api/loadOfficials");
     if (!response.ok) throw new Error(`Unable to load officials (HTTP ${response.status}).`);
     const data = await response.json();
     if (!Array.isArray(data)) throw new Error("The official directory response must be an array.");
-    dashboardOfficials = data;
     return data;
 }
 
@@ -3273,15 +3269,18 @@ async function loadEditOfficialRoles(sport, game = null) {
     message.textContent = sport ? `Loading official fields for ${sport}…` : "Choose a sport to load its official fields.";
     if (!sport) return;
     try {
-        const [response, directory] = await Promise.all([
+        const [response, directory, associations] = await Promise.all([
             fetch(`/api/settings/official-roles?sport=${encodeURIComponent(sport)}`),
-            getDashboardOfficialDirectory()
+            getDashboardOfficialDirectory(),
+            OfficialAssociations.load()
         ]);
         if (!response.ok) throw new Error(`Unable to load official roles for ${sport} (HTTP ${response.status}).`);
         const data = await response.json();
         if (version !== editOfficialsVersion) return;
         const definitions = Array.isArray(data) ? data : data.roles ?? data.Roles;
         if (!Array.isArray(definitions)) throw new Error("The official roles response must include a roles array.");
+        const association = document.getElementById("editAssociation").value;
+        const objectID = associations.find(item => item.id === association || item.id.split(",").some(id => id.trim() === association))?.objectId;
         const saved = game ? savedDashboardOfficials(game) : editSportAssignments.get(sport) || [];
         if (saved.some(assignment => !assignment.title && !assignment.roleId)) {
             throw new Error("Saved officials are missing role titles and IDs. The game endpoint must return the complete Officials assignments.");
@@ -3318,6 +3317,7 @@ async function loadEditOfficialRoles(sport, game = null) {
             };
             addOption("", "Unassigned");
             directory.forEach(person => {
+                if (association && person.associationIds?.length && !person.associationIds.includes(objectID)) return;
                 const id = String(officialValue(person, "officialId") ?? person.id ?? person.Id ?? "");
                 const name = String(officialValue(person, "name") ?? [officialValue(person, "firstName"), officialValue(person, "lastName")].filter(Boolean).join(" "));
                 if (name && name !== "Unassigned") addOption(id, name);
@@ -3326,8 +3326,14 @@ async function loadEditOfficialRoles(sport, game = null) {
                 let option = Array.from(select.options).find(option => assignment.officialId
                     ? option.dataset.officialId === assignment.officialId
                     : option.dataset.name.toLowerCase() === assignment.name.toLowerCase());
-                if (!option) option = addOption(assignment.officialId, assignment.name && assignment.name !== "Unassigned"
-                    ? assignment.name : `Official ${assignment.officialId}`);
+                if (!option) {
+                    option = addOption(assignment.officialId, assignment.name && assignment.name !== "Unassigned"
+                        ? assignment.name : `Official ${assignment.officialId}`);
+                    option.textContent += " (saved assignment)";
+                    select.addEventListener("change", () => {
+                        if (!option.selected) option.remove();
+                    });
+                }
                 select.value = option.value;
             }
             select.disabled = Boolean(role.historical);
@@ -4001,6 +4007,7 @@ function clearFilters() {
     </form>
 </dialog>
 
+<script src="/components/official-associations.js"></script>
 <script src="/components/inline-catalog.js"></script>
 </body>
 </html>

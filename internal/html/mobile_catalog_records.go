@@ -55,7 +55,7 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 				if id == 0 {
 					id = doc.Id
 				}
-				records = append(records, map[string]interface{}{"id": id, "version": doc.Version, "firstName": doc.FirstName, "lastName": doc.LastName, "phone": doc.Phone, "email": doc.Email, "address": doc.Address})
+				records = append(records, map[string]interface{}{"id": id, "version": doc.Version, "firstName": doc.FirstName, "lastName": doc.LastName, "phone": doc.Phone, "email": doc.Email, "address": doc.Address, "associationIds": doc.AssociationIDs})
 			case *database.AssociationDoc:
 				records = append(records, map[string]interface{}{"id": doc.Id, "version": doc.Version, "name": doc.Name, "contact": doc.Contact, "phone": doc.Phone, "email": doc.Email, "assignorContacts": doc.AssignorContacts})
 			case *database.SiteDoc:
@@ -103,20 +103,21 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Version          string                     `json:"version"`
-		FirstName        string                     `json:"firstName"`
-		LastName         string                     `json:"lastName"`
-		ID               string                     `json:"id"`
-		Name             string                     `json:"name"`
-		Contact          string                     `json:"contact"`
-		Phone            string                     `json:"phone"`
-		Email            string                     `json:"email"`
-		Address          string                     `json:"address"`
-		Street           *string                    `json:"street"`
-		City             *string                    `json:"city"`
-		State            *string                    `json:"state"`
-		Zip              *string                    `json:"zip"`
-		AssignorContacts []database.AssignorContact `json:"assignorContacts"`
+		AssociationIDs   database.OfficialAssociationInput `json:"associationIds"`
+		Version          string                            `json:"version"`
+		FirstName        string                            `json:"firstName"`
+		LastName         string                            `json:"lastName"`
+		ID               string                            `json:"id"`
+		Name             string                            `json:"name"`
+		Contact          string                            `json:"contact"`
+		Phone            string                            `json:"phone"`
+		Email            string                            `json:"email"`
+		Address          string                            `json:"address"`
+		Street           *string                           `json:"street"`
+		City             *string                           `json:"city"`
+		State            *string                           `json:"state"`
+		Zip              *string                           `json:"zip"`
+		AssignorContacts []database.AssignorContact        `json:"assignorContacts"`
 	}
 	if !mobileDecode(w, r, &input) {
 		return
@@ -167,6 +168,14 @@ func MobileCatalogRecords(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		update["address"] = strings.TrimSpace(input.Address)
+		if input.AssociationIDs != nil {
+			ids, err := database.ValidateOfficialAssociationIDs(r.Context(), coll.Database(), tenant, input.AssociationIDs)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			update["associationIds"] = ids
+		}
 	case "association":
 		if input.ID != id {
 			http.Error(w, "Association ID cannot be changed", http.StatusBadRequest)
