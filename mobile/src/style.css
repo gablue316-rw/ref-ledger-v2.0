@@ -49,3 +49,102 @@ header .app-version{display:block;font-size:.8rem;letter-spacing:normal;color:#a
 .contact-actions a:focus-visible { outline: 3px solid #e1a62a; outline-offset: 3px; }
 
 #contact-form textarea { display: block; width: 100%; font: inherit; resize: vertical; }
+
+.official-association-picker {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin: 12px 0;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid #dce5ef;
+}
+.official-association-picker legend {
+    padding: 0 8px 0 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.official-association-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    margin-bottom: 12px;
+}
+.official-association-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 9px 4px 11px;
+    border: 1px solid #c7dbf7;
+    border-radius: 24px;
+    background: #e8f1ff;
+    color: #143e73;
+    font-weight: 650;
+}
+.official-association-chip small, .official-association-empty {
+    color: #52657d;
+}
+.official-association-picker .official-association-chip button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #143e73;
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+.official-association-picker .official-association-chip button:hover {
+    background: #d3e3f8;
+}
+.official-association-add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 8px;
+}
+.official-association-picker .official-association-add label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    margin: 0;
+    font-weight: 600;
+}
+.official-association-picker .official-association-add :is(select, button) {
+    min-height: 43px;
+    margin: 0;
+    padding: 8px 11px;
+    border: 1px solid #bdcada;
+    border-radius: 8px;
+    background: white;
+    color: #173b64;
+    font: inherit;
+}
+.official-association-picker .official-association-add select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+.official-association-picker .official-association-add button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+.official-association-picker :is(button, select):focus-visible {
+    outline: 3px solid #6b9adb;
+    outline-offset: 2px;
+}
+
+.catalog-editor .official-association-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.catalog-editor .official-association-link input {
+    width: 22px;
+    min-height: 22px;
+    padding: 0;
+}
