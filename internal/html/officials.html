@@ -1047,6 +1047,7 @@ $('officialForm').onsubmit = async event => {
     }
     busy = true;
     $('addBtn').disabled = true;
+    entryAssociations.setDisabled(true);
     try {
         const result = await save(official);
         $('officialForm').reset();
@@ -1058,6 +1059,7 @@ $('officialForm').onsubmit = async event => {
     } finally {
         busy = false;
         $('addBtn').disabled = false;
+        entryAssociations.setDisabled(false);
         render();
     }
 };
@@ -1135,6 +1137,7 @@ $('editForm').onsubmit = async event => {
     if (editingOfficial.id !== undefined) official.id = editingOfficial.id;
     busy = true;
     $('saveEditBtn').disabled = true;
+    editAssociations.setDisabled(true);
     $('cancelEditBtn').disabled = true;
     try {
         const result = await save(official, true);
@@ -1148,6 +1151,7 @@ $('editForm').onsubmit = async event => {
     } finally {
         busy = false;
         $('saveEditBtn').disabled = false;
+        editAssociations.setDisabled(false);
         $('cancelEditBtn').disabled = false;
         render();
     }
