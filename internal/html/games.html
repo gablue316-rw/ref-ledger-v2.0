@@ -1884,9 +1884,46 @@ async function loadSportOfficialRoles(sport, game = null) {
     }
 }
 
+function gameAssociationObjectID() {
+    const association = document.getElementById("association");
+    return association.selectedOptions[0]?.dataset.objectId || officialAssociationIDs.get(association.value);
+}
+
+window.findGameOfficial = async (target, create, update) => {
+    const association = document.getElementById("association").value;
+    const objectID = gameAssociationObjectID();
+    const role = roleFields.find(field => field.select === target)?.role.title;
+    try {
+        const {openWebOfficialFinder} = await import("/components/find-official.js");
+        await openWebOfficialFinder({
+            role, association, objectID,
+            select(person, override) {
+                const known = officialsDirectory.find(item => item.officialId === person.officialId);
+                if (known) known.associationIds = person.associationIds;
+                else officialsDirectory.push(person);
+                for (const {select} of roleFields) {
+                    let option = Array.from(select.options).find(item => item.dataset.officialId === person.officialId && person.officialId);
+                    if (!option) option = appendOfficialOption(select, person, "id:" + person.officialId);
+                    option.dataset.associationIds = JSON.stringify(person.associationIds);
+                    if (select === target) {
+                        option.dataset.overrideFor = override ? association : "";
+                        select.value = option.value;
+                    }
+                }
+                filterGameOfficials();
+                target.focus();
+            },
+            create, update
+        });
+    } catch (error) {
+        document.getElementById("message").textContent = error.message;
+        document.getElementById("editorMessage").textContent = error.message;
+    }
+};
+
 function filterGameOfficials() {
     const association = document.getElementById("association").value;
-    const objectID = document.getElementById("association").selectedOptions[0]?.dataset.objectId || officialAssociationIDs.get(association);
+    const objectID = gameAssociationObjectID();
     for (const {select} of roleFields) {
         for (const option of select.options) {
             const ids = JSON.parse(option.dataset.associationIds || "[]");
@@ -1894,6 +1931,7 @@ function filterGameOfficials() {
             const savedOnly = option.value.startsWith("saved:");
             option.hidden = (mismatched || savedOnly) && !option.selected;
             option.disabled = option.hidden;
+            if (!option.selected || option.dataset.overrideFor !== association) delete option.dataset.overrideFor;
             option.dataset.mismatched = String(mismatched);
             option.textContent = option.dataset.name + (mismatched ? " (outside association)" : "");
         }
@@ -1904,10 +1942,12 @@ function collectOfficialAssignments() {
     validateGameSport();
     if (!rolesReady || !document.getElementById("sport").value) throw new Error(
         "Select a sport and wait for its official roles to load.");
-    const conflicts = isUpdateMode ? [] : roleFields.filter(({select}) =>
-        select.selectedOptions[0]?.dataset.mismatched === "true");
-    if (conflicts.length && !window.confirm("Keep these officials outside the game association?\n" +
-        conflicts.map(({select}) => select.selectedOptions[0].dataset.name).join("\n"))) {
+    const conflicts = roleFields.filter(({select}) =>
+        select.selectedOptions[0]?.dataset.mismatched === "true" &&
+        (!isUpdateMode || select.selectedOptions[0]?.dataset.overrideFor));
+    const needsConfirmation = conflicts.filter(({select}) => !select.selectedOptions[0].dataset.overrideFor);
+    if (needsConfirmation.length && !window.confirm("Keep these officials outside the game association?\n" +
+        needsConfirmation.map(({select}) => select.selectedOptions[0].dataset.name).join("\n"))) {
         throw new Error("Choose eligible officials or confirm the override before saving.");
     }
     return roleFields.map(({

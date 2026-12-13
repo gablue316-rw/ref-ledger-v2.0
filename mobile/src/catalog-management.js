@@ -171,12 +171,12 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
      return {name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim()};
     });
    }
-   saving=true;busy=true;controls();render();for(const control of form.elements)control.disabled=true;error.textContent='Saving…';
+   saving=true;busy=true;controls();render();for(const control of form.elements)control.disabled=true;associationPicker?.setDisabled(true);error.textContent='Saving…';
    try{
     await send(url(record?'records':'create',record),record?'PUT':'POST',record?{...values,version:record.version}:values);
     saving=false;if(current!==generation)return;close();await changed();
     if(generation===current+1)onSaved?.(values);
-   }catch(saveError){if(current!==generation)return;error.textContent=saveError.message||'Unable to save. Please retry.';saving=false;busy=false;controls();render();for(const control of form.elements)control.disabled=false;}
+   }catch(saveError){if(current!==generation)return;error.textContent=saveError.message||'Unable to save. Please retry.';saving=false;busy=false;controls();render();for(const control of form.elements)control.disabled=false;associationPicker?.setDisabled(false);}
   };
   dialog.showModal();form.querySelector('input')?.focus();
   if(type==='official'&&loadAssociations){

@@ -79,6 +79,20 @@
             font: inherit;
             font-weight: 400;
         }
+        #inlineCatalogFields .inline-official-link { display:flex; align-items:center; gap:8px; }
+        #inlineCatalogFields .inline-official-link input { width:22px; min-height:22px; padding:0; }
+        .official-lookup { width:min(460px,calc(100% - 24px)); max-height:88vh; overflow:auto; border:0;
+            border-radius:12px; background:white; color:#102c42; padding:20px; box-shadow:0 16px 40px #14253840; }
+        .official-lookup::backdrop { background:#15263980; }
+        .official-lookup h2,.official-lookup h3,.official-lookup p { margin:0 0 8px; }
+        .official-lookup .catalog-help { color:#53697c; }
+        .official-lookup label { display:grid; gap:5px; font-weight:600; }
+        .official-lookup input { width:100%; min-height:42px; padding:8px; border:1px solid #9fb3c0; border-radius:7px; font:inherit; }
+        .official-lookup .catalog-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+        .official-lookup button { border:1px solid #afbfcd; border-radius:7px; padding:8px 11px;
+            background:#215bc4; color:white; font:inherit; cursor:pointer; }
+        .official-lookup button.secondary { background:white; color:#174784; }
+        .official-lookup section { border-top:1px solid #d7e2e8; padding-top:12px; }
         .inline-catalog-help { margin: 0; color: #475569; }
         #inlineCatalogError { min-height: 1.2em; margin: 12px 0 0; color: #a32020; }
         .inline-catalog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -109,6 +123,8 @@
     const activateButton = document.getElementById("inlineCatalogActivate");
     let activeType = "";
     let officialAssociations = null;
+    let officialEdit = null;
+    let officialEditOptions = null;
     let originSelect = null;
     let pendingLevel = null;
     let afterSave = null;
@@ -141,7 +157,7 @@
             button.type = "button";
             button.className = "inline-catalog-action";
             button.dataset.inlineCatalogType = type;
-            button.textContent = `+ New ${names[type]}`;
+            button.textContent = type === "official" ? "Find or Add Official" : `+ New ${names[type]}`;
             select.insertAdjacentElement("afterend", button);
         });
     }
@@ -196,8 +212,10 @@
 
     function toggleBusy(value) {
         busy = value;
+        officialAssociations?.setDisabled(value);
         document.getElementById("inlineCatalogCancel").disabled = value;
         saveButton.disabled = value;
+        if (officialEditOptions?.link) officialEditOptions.link.disabled = value;
         activateButton.disabled = value;
     }
 
@@ -252,20 +270,24 @@
         }
     }
 
-    async function openModal(type, select, defaults = {}, onSaved = null) {
+    async function openModal(type, select, defaults = {}, onSaved = null, existing = false) {
         if (dialog.open) return;
         activeType = type;
         originSelect = select;
         afterSave = onSaved;
         pendingLevel = null;
         officialAssociations = null;
+        officialEdit = existing ? defaults : null;
+        officialEditOptions = null;
         form.reset();
         fields.innerHTML = formHTML[activeType];
         for (const input of fields.querySelectorAll("input")) {
-            if (Object.hasOwn(defaults, input.name)) input.value = defaults[input.name];
+            if (Object.hasOwn(defaults, input.name)) input.value = defaults[input.name] ?? "";
+            if (existing && ["firstName", "lastName"].includes(input.name)) input.readOnly = true;
         }
-        title.textContent = `New ${names[activeType]}`;
-        saveButton.textContent = activeType === "sport" ? "Activate & select" : "Save";
+        title.textContent = existing ? "Update Official" : `New ${names[activeType]}`;
+        saveButton.textContent = existing ? "Save and Select" :
+            activeType === "sport" ? "Activate & select" : activeType === "official" && select ? "Add and Select" : "Save";
         saveButton.hidden = false;
         saveButton.disabled = false;
         activateButton.hidden = true;
@@ -286,8 +308,30 @@
                 if (!dialog.open || activeType !== "official" || originSelect !== select) return;
                 const required = associations.find(item => item.id === code || item.id.split(",").some(id => id.trim() === code))?.objectId;
                 if (code && !required) throw new Error("Unable to link the official to " + code + ".");
-                officialAssociations = OfficialAssociations.picker(associations, [], required);
-                fields.append(officialAssociations.element);
+                if (existing) {
+                    const ids = defaults.associationIds;
+                    const codes = ids.map(id => associations.find(item => item.objectId === id)?.id || "Unavailable association");
+                    const memberships = document.createElement("p");
+                    memberships.className = "inline-catalog-help";
+                    memberships.textContent = "Current associations: " + (codes.join(", ") || "None");
+                    fields.append(memberships);
+                    let link;
+                    if (required && !ids.includes(required)) {
+                        const label = document.createElement("label");
+                        label.className = "inline-official-link";
+                        link = document.createElement("input");
+                        link.type = "checkbox";
+                        label.append(link, "Add official to " + code);
+                        const help = document.createElement("p");
+                        help.className = "inline-catalog-help";
+                        help.textContent = "Leave unchecked to use this official for this game only.";
+                        fields.append(label, help);
+                    }
+                    officialEditOptions = {required, link};
+                } else {
+                    officialAssociations = OfficialAssociations.picker(associations, [], required);
+                    fields.append(officialAssociations.element);
+                }
                 saveButton.disabled = false;
             }
         } catch (error) {
@@ -300,7 +344,14 @@
         if (!button) return;
         event.preventDefault();
         const select = button.previousElementSibling;
-        if (select instanceof HTMLSelectElement) openModal(button.dataset.inlineCatalogType, select);
+        if (!(select instanceof HTMLSelectElement)) return;
+        if (button.dataset.inlineCatalogType === "official" && window.findGameOfficial) {
+            window.findGameOfficial(select,
+                defaults => openModal("official", select, defaults),
+                (person, onUpdated) => openModal("official", select, person, onUpdated, true));
+        } else {
+            openModal(button.dataset.inlineCatalogType, select);
+        }
     });
 
     window.openInlineCatalog = (type, defaults, onSaved) => {
@@ -520,7 +571,7 @@
     }
 
     async function submitForm() {
-        if (busy || (activeType === "official" && !officialAssociations) || !form.reportValidity()) return;
+        if (busy || (activeType === "official" && !officialAssociations && !officialEditOptions) || !form.reportValidity()) return;
         const values = formValues();
         setError("");
         toggleBusy(true);
@@ -535,6 +586,19 @@
             }
             if (activeType === "level") {
                 await saveLevel(values);
+                return;
+            }
+            if (officialEdit) {
+                const {required, link} = officialEditOptions;
+                const associationIds = [...officialEdit.associationIds];
+                if (link?.checked) associationIds.push(required);
+                await post("/api/officials-update", {
+                    ...values, version: officialEdit.version,
+                    ...(link?.checked ? {associationIds} : {})
+                });
+                const onUpdated = afterSave;
+                closeModal(true);
+                onUpdated(associationIds);
                 return;
             }
             if (activeType === "assignor") {

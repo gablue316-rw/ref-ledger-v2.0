@@ -3253,10 +3253,49 @@ function collectEditOfficials() {
             title: role.title,
             displayOrder: role.displayOrder,
             officialId: option?.dataset.officialId || "",
-            name: option?.dataset.name || "Unassigned"
+            name: option?.dataset.name || "Unassigned",
+            associationOverride: option?.dataset.associationOverride === "true"
         };
     });
 }
+
+window.findGameOfficial = async (target, create, update) => {
+    const row = editOfficialRows.find(({select}) => select === target);
+    if (!row || target.disabled) return;
+    const message = document.getElementById("editOfficialsMessage");
+    try {
+        const {openWebOfficialFinder} = await import("/components/find-official.js");
+        await openWebOfficialFinder({
+            role: row.role.title,
+            association: row.association,
+            objectID: row.objectID,
+            create, update,
+            select(person, override) {
+                for (const field of editOfficialRows) {
+                    if (field.role.historical || (override && field !== row)) continue;
+                    const id = person.officialId;
+                    let option = Array.from(field.select.options).find(item => id
+                        ? item.dataset.officialId === id
+                        : item.dataset.name === person.name);
+                    if (!option) option = field.addOption(id, person.name);
+                    delete option.dataset.savedOnly;
+                    delete option.dataset.associationOverride;
+                    option.textContent = person.name;
+                    if (field !== row) continue;
+                    if (override) {
+                        option.dataset.associationOverride = "true";
+                        option.dataset.savedOnly = "true";
+                        option.textContent += " (game only)";
+                    }
+                    target.value = option.value;
+                    target.dispatchEvent(new Event("change"));
+                }
+            }
+        });
+    } catch (error) {
+        message.textContent = error.message;
+    }
+};
 
 async function loadEditOfficialRoles(sport, game = null) {
     const version = ++editOfficialsVersion;
@@ -3306,9 +3345,10 @@ async function loadEditOfficialRoles(sport, game = null) {
             select.id = `editOfficialRole${editOfficialRows.length}`;
             label.htmlFor = select.id;
             label.textContent = role.title + (role.historical ? " (saved role)" : "");
+            let optionNumber = 0;
             const addOption = (id, name) => {
                 const option = document.createElement("option");
-                option.value = String(select.options.length);
+                option.value = String(optionNumber++);
                 option.textContent = name;
                 option.dataset.officialId = id;
                 option.dataset.name = name;
@@ -3330,16 +3370,23 @@ async function loadEditOfficialRoles(sport, game = null) {
                     option = addOption(assignment.officialId, assignment.name && assignment.name !== "Unassigned"
                         ? assignment.name : `Official ${assignment.officialId}`);
                     option.textContent += " (saved assignment)";
-                    select.addEventListener("change", () => {
-                        if (!option.selected) option.remove();
-                    });
+                    option.dataset.savedOnly = "true";
+                    if (assignment.associationOverride) {
+                        option.dataset.associationOverride = "true";
+                        option.textContent = option.dataset.name + " (game only)";
+                    }
                 }
                 select.value = option.value;
             }
+            select.addEventListener("change", () => {
+                for (const option of Array.from(select.options)) {
+                    if (option.dataset.savedOnly && !option.selected) option.remove();
+                }
+            });
             select.disabled = Boolean(role.historical);
             field.append(label, select);
             container.appendChild(field);
-            editOfficialRows.push({ role, select });
+            editOfficialRows.push({ role, select, addOption, association, objectID });
         }
         editOfficialsReady = true;
         message.textContent = roles.length ? `Official fields for ${sport}.` : `No active official roles are configured for ${sport}.`;
