@@ -1,3 +1,4 @@
+import {openOfficialLookup} from "../../internal/html/components/find-official.js";
 import {eligibleOfficial,officialAssociationPicker} from "./official-associations.js";
 import {loadCatalog,bindGameCatalog} from './catalog.js';
 import {apiRequest} from './auth.js';
@@ -44,6 +45,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
   }
   const refreshBoundCatalog=bindGameCatalog(inputs,catalog,game,creating);
   const catalogLabels={sport:'Sport',level:'Level',site:'Site',assignor:'Assignor',association:'Association',official:'Official'};
+  const officialOverrides=new WeakMap();
   const addCatalogButton=(type,onClick)=>{
    const button=element('button',`+ New ${catalogLabels[type]}`);button.type='button';button.className='catalog-action secondary';button.addEventListener('click',onClick);return button;
   };
@@ -70,9 +72,18 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     if(assignment.officialId && ![...select.options].some(o=>o.value===assignment.officialId))select.append(new Option(assignment.name||'Saved official',assignment.officialId));
     // Preserve historical snapshots until a user changes the assignment.
     select.value=assignment.officialId||'';
-    select.onchange=()=>{assignment.officialId=select.value;assignment.name=select.value?select.selectedOptions[0].textContent:'Unassigned';renderRoles();};
+    select.onchange=()=>{officialOverrides.delete(assignment);assignment.officialId=select.value;assignment.name=select.value?select.selectedOptions[0].textContent:'Unassigned';renderRoles();};
     label.append(select);
-    if(snapshot.canWrite)label.append(addCatalogButton('official',()=>openCatalogForm('official',assignment,select)));
+    if(officialOverrides.get(assignment)===inputs.Association.value){
+     label.append(element('small','Outside '+inputs.Association.value+' · game-only assignment'));
+    }
+    if(snapshot.canWrite){
+     const find=element('button','Find or Add Official');
+     find.type='button';find.className='catalog-action secondary';
+     find.setAttribute('aria-label','Find or add official for '+assignment.title);
+     find.onclick=()=>findOfficial(assignment,select);
+     label.append(find);
+    }
     rolesBox.append(label);
    }
   };
@@ -100,7 +111,30 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    renderRoles();
    onCatalogChanged(catalog,directory);
   }
-  function openCatalogForm(type,officialSlot,origin){
+  function findOfficial(assignment,origin){
+   const association=inputs.Association.value;
+   const codesByID=new Map(catalog.associations.map(item=>[item.objectId,item.id]));
+   const recordsURL=new URL('/api/mobile/catalog/records/official',config.apiBase);
+   openOfficialLookup({
+    role:assignment.title,association,
+    load:()=>request(recordsURL.href),
+    describe:record=>(record.associationIds||[]).map(id=>codesByID.get(id)||'Unavailable association').join(', ')||'None',
+    eligible:record=>eligibleOfficial(record,association,catalog.associations),
+    select(record,override){
+     const item={Id:record.id,FirstName:record.firstName,LastName:record.lastName,associationIds:record.associationIds||[]};
+     directory=(directory||[]).filter(official=>String(official.Id)!==String(item.Id));
+     directory.push(item);
+     if(override)officialOverrides.set(assignment,association);
+     else officialOverrides.delete(assignment);
+     assignment.officialId=String(item.Id);
+     assignment.name=record.firstName+' '+record.lastName;
+     renderRoles();
+    },
+    update:record=>openCatalogForm('official',assignment,origin,record,record),
+    create:defaults=>openCatalogForm('official',assignment,origin,defaults)
+   });
+  }
+  function openCatalogForm(type,officialSlot,origin,defaults={},existingOfficial){
    if(working||!snapshot.canWrite)return;
    const names={official:'Official',site:'Site',assignor:'Assignor',association:'Association',level:'Level',sport:'Sport'};
    const definitions={
@@ -112,11 +146,11 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     sport:[['sport','Sport','select',true]]
    };
    const child=element('dialog');child.className='catalog-editor';
-   const childForm=element('form'),heading=element('h2',`New ${names[type]}`);
+   const childForm=element('form'),heading=element('h2',existingOfficial?'Update Official':`New ${names[type]}`);
    const error=element('p');error.setAttribute('role','alert');error.className='catalog-error';
    const actions=element('div');actions.className='catalog-actions';
    const cancel=element('button','Cancel');cancel.type='button';cancel.className='secondary';
-   const saveCatalog=element('button',type==='sport'?'Activate & select':'Save');saveCatalog.type='submit';
+   const saveCatalog=element('button',type==='sport'?'Activate & select':existingOfficial?'Save and Select':type==='official'?'Add and Select':'Save');saveCatalog.type='submit';
    const activate=element('button','Activate & select');activate.type='button';activate.hidden=true;
    const retryRefresh=element('button','Retry selection refresh');retryRefresh.type='button';retryRefresh.hidden=true;
    actions.append(cancel,retryRefresh,activate,saveCatalog);
@@ -130,7 +164,8 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     const label=element('label',labelText);
     const input=element(inputType==='select'?'select':'input');input.name=name;
     if(input.tagName==='INPUT'){
-     input.type=inputType;input.required=required;
+     input.type=inputType;input.required=required;input.value=defaults[name]??"";
+     if(existingOfficial&&(name==='firstName'||name==='lastName'))input.readOnly=true;
      if(name==='gameFee'){input.min='0';input.step='0.01';input.value='0.00';}
      if(name==='name'&&type==='level')input.maxLength=50;
      if(name==='address'&&type==='site')input.maxLength=250;
@@ -144,13 +179,30 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     }
     controls[name]=input;label.append(input);childForm.append(label);
    }
-   let associationPicker;
+   let associationPicker,linkAssociation,gameAssociationID;
    if(type==='official'){
     const code=inputs.Association.value;
-    const objectId=catalog.associations.find(item=>item.id===code)?.objectId;
-    if(code&&!objectId){note.textContent='Unable to link an official to '+code+'.';return;}
-    associationPicker=officialAssociationPicker(catalog.associations,[],objectId);
-    childForm.append(associationPicker.element);
+    gameAssociationID=catalog.associations.find(item=>item.id===code)?.objectId;
+    if(code&&!gameAssociationID){note.textContent='Unable to find the game association '+code+'.';return;}
+    if(existingOfficial){
+     const ids=existingOfficial.associationIds||[];
+     const codes=ids.map(id=>catalog.associations.find(item=>item.objectId===id)?.id||'Unavailable association');
+     const help=element('p','Current associations: '+(codes.join(', ')||'None'));
+     help.className='catalog-help';childForm.append(help);
+     if(gameAssociationID&&!ids.includes(gameAssociationID)){
+      const label=element('label','Add official to '+code);
+      label.className='official-association-link';
+      linkAssociation=element('input');
+      linkAssociation.type='checkbox';
+      label.prepend(linkAssociation);
+      const hint=element('p','Leave unchecked to use this official for this game only.');
+      hint.className='catalog-help';
+      childForm.append(label,hint);
+     }
+    }else{
+     associationPicker=officialAssociationPicker(catalog.associations,[],gameAssociationID);
+     childForm.append(associationPicker.element);
+    }
    }
    if(type==='assignor'){
     const selected=inputs.Association.value;
@@ -177,7 +229,14 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
      if(!officialID)throw new Error('Official was saved but could not be selected. Reopen the editor to refresh the officials list.');
      const first=String(official?.FirstName??official?.firstName??controls.firstName.value).trim();
      const last=String(official?.LastName??official?.lastName??controls.lastName.value).trim();
-     if(officialSlot){officialSlot.officialId=officialID;officialSlot.name=`${first} ${last}`.trim();renderRoles();}
+     if(officialSlot){
+      if(existingOfficial&&!eligibleOfficial(createdValues,inputs.Association.value,catalog.associations)){
+       officialOverrides.set(officialSlot,inputs.Association.value);
+      }else{
+       officialOverrides.delete(officialSlot);
+      }
+      officialSlot.officialId=officialID;officialSlot.name=`${first} ${last}`.trim();renderRoles();
+     }
     }else{
      const field=type==='site'?'Site':type==='association'?'Association':type==='assignor'?'Assignor':type==='sport'?'Sport':undefined;
      const value=type==='association'?createdValues?.id:type==='assignor'||type==='site'?createdValues?.name:type==='sport'?createdValues?.sport:undefined;
@@ -208,6 +267,7 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
     event.preventDefault();if(busy||!childForm.reportValidity())return;
     const values=Object.fromEntries(new FormData(childForm));
     if(type==='assignor'&&!inputs.Association.value){setError('Select an association before creating an assignor.');return;}
+    const linkSelected=linkAssociation?.checked;
     setError('');setBusy(true);
     try{
      if(type==='level'){
@@ -231,6 +291,15 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
      if(type==='sport'){
       await request(catalogURL('create'),'POST',values);
       createdValues={sport:values.sport};
+     }else if(existingOfficial){
+      const associationIds=[...(existingOfficial.associationIds||[])];
+      if(linkSelected)associationIds.push(gameAssociationID);
+      const url=catalogURL('records');
+      url.searchParams.set('id',String(existingOfficial.id));
+      await request(url.href,'PUT',{
+       ...values,version:existingOfficial.version,...(linkSelected?{associationIds}:{})
+      });
+      createdValues={id:existingOfficial.id,associationIds};
      }else{
       if(associationPicker)values.associationIds=associationPicker.values();
       const payload=type==='assignor'?{association:inputs.Association.value,name:values.name}:values;
@@ -250,7 +319,10 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    if((type==='sport'||type==='level')&&!controls.sport.options.length)setError('No eligible sport options are available.');
   }
   inputs.Sport.onchange=loadRoles;
-  inputs.Association.addEventListener('change',renderRoles);
+  inputs.Association.addEventListener('change',()=>{
+   for(const assignment of assignments)officialOverrides.delete(assignment);
+   renderRoles();
+  });
   const notesLabel=element('label','Notes'),notes=element('textarea');notes.name='Notes';notes.value=game.Notes||'';notes.maxLength=snapshot.notesLimit;notes.rows=4;notesLabel.className='wide';notesLabel.append(notes);form.append(notesLabel);
   const warning=element('p','Dropdowns use your account settings. Choose a level to fill its game fee. Record payments on the website. Cancelling a game clears all fees.');warning.className='wide';form.append(warning);
   const save=element('button',creating?'Add game':'Save changes');save.type='submit';form.append(save);
@@ -262,10 +334,11 @@ export async function editGame(summary,onSaved,onCatalogChanged=()=>{}){
    e.preventDefault();if(working||rolesLoading||rolesFailed||!form.reportValidity())return;
    const values=Object.fromEntries(new FormData(form));
    if(values.Status==='Cancelled'&&game.Status!=='Cancelled'&&!confirm('Cancel this game and set all fees to zero?'))return;
-   const conflicts=creating?assignments.filter(assignment=>!eligibleOfficial(
+   const conflicts=assignments.filter(assignment=>(creating||officialOverrides.has(assignment))&&!eligibleOfficial(
     directory.find(official=>String(official.Id)===assignment.officialId), inputs.Association.value, catalog.associations
-   )):[];
-   if(conflicts.length&&!confirm('Keep these officials outside the game association?\n'+conflicts.map(item=>item.name).join('\n')))return;
+   ));
+   const needsConfirmation=conflicts.filter(assignment=>officialOverrides.get(assignment)!==inputs.Association.value);
+   if(needsConfirmation.length&&!confirm('Keep these officials outside the game association?\n'+needsConfirmation.map(item=>item.name).join('\n')))return;
    const updates=assignments.map(assignment=>({...assignment,associationOverride:conflicts.includes(assignment)}));
    lock(true);note.textContent='Saving changes…';
    try{await request(url,creating?'POST':'PUT',{game:buildGame(game,values,updates),...(creating?{}:{version:snapshot.version})});await finish(creating?'Game added successfully. Adjust the filters if it is not shown.':'Game updated successfully.');}
