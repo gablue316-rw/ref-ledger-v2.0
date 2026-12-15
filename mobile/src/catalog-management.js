@@ -2,6 +2,8 @@ import {officialAssociationPicker} from "./official-associations.js";
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
 import {responseError} from './game-data.js';
+import {googleMapsSearchURL} from './data.js';
+import {registryTable,registryActions,registryAction} from './registry-table.js';
 
 const definitions={
  official:{title:'Official',fields:[['firstName','First name',true],['lastName','Last name',true],['phone','Phone'],['email','Email'],['address','Address']],identity:['firstName','lastName']},
@@ -21,61 +23,97 @@ async function request(url,method='GET',data){
 export function createCatalogManagement(type,root,onChanged,send=request,loadAssociations){
  const definition=definitions[type];
  let canWrite=false,busy=false,generation=0,records=[],dialog=null;
+ let associationsById=new Map();
+ const associationCodes=record=>(record.associationIds??[]).map(id=>associationsById.get(id)).filter(Boolean);
  const url=(action,item)=>{const target=new URL(`/api/mobile/catalog/${action}/${type}`,config.apiBase);if(item)target.searchParams.set('id',id(type,item));return target.href;};
  const message=element('p');message.className='mobile-message';message.setAttribute('role','status');
  const actions=element('div');actions.className='page-actions';
  const add=element('button',`Add ${definition.title.toLowerCase()}`);add.type='button';
  const refresh=element('button','Refresh');refresh.type='button';refresh.className='secondary';
  const list=element('div');
- const search=type==='official'?element('input'):null;
+ const search=element('input');
+ const plural={official:'officials',association:'associations',site:'sites'}[type];
+ actions.append(add,refresh);root.append(actions);
+ const searchLabel=element('label',`Search ${plural}`);
+ search.type='search';search.name=`${type}-search`;
+ if(type==='official')search.placeholder='Name, association, phone or email';
+ searchLabel.append(search);root.append(searchLabel);
+ const addressFilters=element('details');
+ addressFilters.className='registry-address-filters';
+ addressFilters.append(element('summary','Address filters'));
+ if(type==='site')root.append(addressFilters);
  const siteFilters=type==='site'?['street','city','state','zip'].map(key=>{
   const label=element('label',key==='zip'?'Filter by ZIP':`Filter by ${key[0].toUpperCase()+key.slice(1)}`);
   const input=element('input');input.type='search';input.name=`site-filter-${key}`;
-  label.append(input);root.append(label);return [key,input];
+  label.append(input);addressFilters.append(label);return [key,input];
  }):[];
- actions.append(add,refresh);root.append(actions);
- if(search){
-  const label=element('label','Search officials');
-  search.type='search';search.name='official-search';search.placeholder='First or last name';
-  label.append(search);root.append(label);
- }
  root.append(message,list);
  const controls=()=>{add.hidden=!canWrite;add.disabled=busy;refresh.disabled=busy;};
  const setMessage=(text,error=false)=>{message.textContent=text;message.className=`mobile-message${error?' mobile-error':''}`;};
  const render=()=>{
   list.replaceChildren();
-  const terms=search?.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)??[];
+  const terms=search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const filters=Object.fromEntries(siteFilters.map(([key,input])=>[key,input.value.trim().toLocaleLowerCase()]));
   const matches=records.filter(record=>{
-   const fullName=name(type,record).toLocaleLowerCase();
-   return terms.every(term=>fullName.includes(term))&&
+   const searchText=(
+    type==='official'?[name(type,record),record.phone,record.email,...associationCodes(record)]
+    :type==='association'?[record.id,record.name,record.contact,record.phone,record.email,...(record.assignorContacts??[]).flatMap(item=>[item.name,item.phone,item.email])]
+    :[record.name,record.contact,record.phone,record.email,record.address,record.street,record.city,record.state,record.zip]
+   ).join(' ').toLocaleLowerCase();
+   return terms.every(term=>searchText.includes(term))&&
     siteFilters.every(([key])=>!filters[key]||String(key==='street'?(record.street||record.address):record[key]??'').toLocaleLowerCase().includes(filters[key]));
   });
-  if(terms.length&&records.length&&!matches.length){
-   const empty=element('p','No officials match your search.');
+  if((terms.length||siteFilters.some(([key])=>filters[key]))&&records.length&&!matches.length){
+   const empty=element('p',`No ${plural} match your search.`);
    empty.setAttribute('role','status');list.append(empty);
   }
-  if(siteFilters.some(([key])=>filters[key])&&records.length&&!matches.length){
-   const empty=element('p','No sites match these address filters.');
-   empty.setAttribute('role','status');list.append(empty);
-  }
+  if(!matches.length)return;
+  const {table,body}=registryTable(`${definition.title} registry`,canWrite?['Actions',definition.title]:[definition.title]);
   for(const record of matches){
-   const card=element('article');card.className='mobile-record';
-   card.append(element('h3',name(type,record)));
+   const row=element('tr'),entry=element('td');
+   entry.className='registry-entry';
+   const displayName=name(type,record);
+   const heading=element('h3',displayName);
+   entry.append(heading);
+   if(type==='association'&&record.id!==record.name){
+    const code=element('span',record.id);code.className='registry-tag';entry.append(code);
+   }
    if(type==='site'){
-    const address=record.street
-     ?[record.street,record.city,record.state,record.zip].filter(Boolean).join(', ')
-     :record.address||'';
-    if(address)card.append(element('p',address));
+    const locality=[record.city,[record.state,record.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const address=record.street?[record.street,locality].filter(Boolean).join(', '):record.address||locality;
+    if(address)entry.append(element('p',address));
+    if(record.street&&record.city&&record.state){
+     const link=element('a',displayName);
+     link.href=googleMapsSearchURL(address);link.target='_blank';link.rel='noopener noreferrer';
+     heading.replaceChildren(link);
+    }
+   }
+   for(const value of [record.contact,record.phone,record.email])if(value)entry.append(element('p',value));
+   if(type==='official'){
+    for(const code of associationCodes(record)){
+     const chip=element('span',code);chip.className='registry-tag';entry.append(chip);
+    }
+   }
+   if(type==='association'&&record.assignorContacts?.length){
+    const details=element('details');details.className='registry-assignors';
+    const count=record.assignorContacts.length;
+    details.append(element('summary',`${count} ${count===1?'assignor':'assignors'}`));
+    const assignors=element('ul');
+    for(const person of record.assignorContacts){
+     assignors.append(element('li',[person.name,person.phone,person.email].filter(Boolean).join(' · ')));
+    }
+    details.append(assignors);entry.append(details);
    }
    if(canWrite){
-    const buttons=element('div');buttons.className='mobile-actions';
-    const edit=element('button','Edit');edit.type='button';edit.className='secondary';edit.disabled=busy;edit.onclick=()=>openForm(record);
-    const remove=element('button','Delete');remove.type='button';remove.className='danger';remove.disabled=busy;remove.onclick=()=>removeRecord(record);
-    buttons.append(edit,remove);card.append(buttons);
+    const {cell,actions}=registryActions();
+    const edit=registryAction('Edit',displayName,()=>openForm(record));
+    const remove=registryAction('Delete',displayName,()=>removeRecord(record));
+    edit.disabled=remove.disabled=busy;
+    actions.append(edit,remove);row.append(cell);
    }
-   list.append(card);
+   row.append(entry);body.append(row);
   }
+  list.append(table);
  };
  siteFilters.forEach(([,input])=>input.oninput=render);
  async function load(){
@@ -89,6 +127,11 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
     ?String(a.lastName??'').localeCompare(String(b.lastName??''),undefined,{sensitivity:'base'})||
      String(a.firstName??'').localeCompare(String(b.firstName??''),undefined,{sensitivity:'base'})
     :name(type,a).localeCompare(name(type,b)));
+   if(type==='official'&&loadAssociations&&records.some(record=>record.associationIds?.length)){
+    const associations=await loadAssociations().catch(()=>[]);
+    if(current!==generation)return;
+    associationsById=new Map(associations.filter(item=>item.objectId).map(item=>[item.objectId,item.id]));
+   }
    setMessage(records.length?'':`No ${definition.title.toLowerCase()}s found.`);render();
   }catch(error){if(current===generation){records=[];refresh.textContent='Retry';setMessage(error.message||'Unable to load records. Please retry.',true);}}
   finally{if(current===generation){busy=false;controls();render();}}
@@ -123,54 +166,84 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
    label.append(input);form.append(label);
   }
   let associationPicker;
-  let assignorList;
-  if(type==='association'){
-   const group=element('fieldset');
-   group.append(element('legend','Assignors'));
-   assignorList=element('div');
-   function addAssignor(entry={}){
-    const row=element('div');
-    const nameLabel=element('label','Assignor name');
-    const nameInput=element('input');
-    nameInput.required=true;nameInput.maxLength=100;nameInput.value=entry.name??'';
-    nameLabel.append(nameInput);
-    const phoneLabel=element('label','Phone (optional)');
-    const phone=element('input');
-    phone.type='tel';phone.maxLength=50;phone.value=entry.phone??'';
-    phoneLabel.append(phone);
-    const emailLabel=element('label','Email (optional)');
-    const email=element('input');
-    email.type='email';email.maxLength=254;email.value=entry.email??'';
-    emailLabel.append(email);
-    const remove=element('button','Remove assignor');remove.type='button';
-    remove.onclick=()=>{row.remove();add.focus();};
-    row.append(nameLabel,phoneLabel,emailLabel,remove);assignorList.append(row);
-    return nameInput;
-   }
-   const add=element('button','Add assignor');add.type='button';
-   add.onclick=()=>addAssignor().focus();
-   (record?.assignorContacts??[]).forEach(entry=>addAssignor(entry));
-   group.append(assignorList,add);form.append(group);
-  }
+  const assignorContacts=type==='association'?(record?.assignorContacts??[]).map(entry=>({...entry})):null;
+  let editingAssignor=false;
   const error=element('p');error.className='catalog-error';error.setAttribute('role','alert');
   const buttons=element('div');buttons.className='catalog-actions';
   const cancel=element('button','Cancel');cancel.type='button';cancel.className='secondary';
-  const save=element('button','Save');save.type='submit';buttons.append(cancel,save);form.append(error,buttons);dialog.append(form);document.body.append(dialog);
+  const save=element('button','Save');save.type='submit';
+  buttons.append(cancel,save);
+  if(assignorContacts){
+   const group=element('fieldset');group.className='association-assignors';
+   const toolbar=element('div');toolbar.className='association-assignor-toolbar';
+   const add=element('button','Add assignor');add.type='button';
+   const list=element('div'), fields=element('div');
+   fields.className='association-assignor-fields';fields.hidden=true;
+   const {table,body}=registryTable('Assignors',['Actions','Assignor']);
+
+   function renderAssignors(){
+    body.replaceChildren();
+    for(const [index,entry] of assignorContacts.entries()){
+     const row=element('tr'),item=element('td');item.className='registry-entry';
+     item.append(element('strong',entry.name));
+     for(const value of [entry.phone,entry.email])if(value)item.append(element('p',value));
+     const {cell,actions}=registryActions();
+     const edit=registryAction('Edit',entry.name,()=>editAssignor(index));
+     const remove=registryAction('Delete',entry.name,()=>{
+      if(!confirm(`Remove ${entry.name} from this association?`))return;
+      assignorContacts.splice(index,1);renderAssignors();add.focus();
+     });
+     edit.disabled=remove.disabled=editingAssignor;
+     actions.append(edit,remove);row.append(cell,item);body.append(row);
+    }
+    list.replaceChildren(assignorContacts.length?table:element('p','No assignors added.'));
+   }
+
+   function finishAssignor(){
+    editingAssignor=false;save.disabled=false;add.disabled=false;
+    fields.hidden=true;fields.replaceChildren();renderAssignors();add.focus();
+   }
+
+   function editAssignor(index){
+    const existing=assignorContacts[index];
+    editingAssignor=true;save.disabled=true;add.disabled=true;fields.hidden=false;renderAssignors();
+    fields.replaceChildren(element('h3',existing?'Edit assignor':'Add assignor'));
+    const inputs={};
+    for(const [key,labelText,inputType,maxLength] of [['name','Assignor name','text',100],['phone','Phone (optional)','tel',50],['email','Email (optional)','email',254]]){
+     const label=element('label',labelText),input=element('input');
+     input.type=inputType;input.maxLength=maxLength;input.required=key==='name';input.value=existing?.[key]??'';
+     label.append(input);fields.append(label);inputs[key]=input;
+    }
+    const discard=element('button','Cancel assignor');discard.type='button';discard.className='secondary';
+    discard.onclick=finishAssignor;
+    const keep=element('button','Save assignor');keep.type='button';
+    keep.onclick=()=>{
+     inputs.name.value=inputs.name.value.trim();
+     if(!inputs.name.reportValidity()||!inputs.email.reportValidity())return;
+     const value={...existing,...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value.trim()]))};
+     if(existing)assignorContacts[index]=value;else assignorContacts.push(value);
+     finishAssignor();
+    };
+    const actions=element('div');actions.className='catalog-actions';actions.append(discard,keep);
+    fields.append(actions);inputs.name.focus();
+   }
+
+   add.onclick=()=>editAssignor(assignorContacts.length);
+   toolbar.append(add);
+   group.append(element('legend','Assignors'),toolbar,list,fields);form.append(group);
+   renderAssignors();
+  }
+  form.append(error,buttons);dialog.append(form);document.body.append(dialog);
   let saving=false;
   const close=()=>{if(saving)return;editor.close();editor.remove();if(dialog===editor)dialog=null;};
   cancel.onclick=close;dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
   form.onsubmit=async event=>{
-   event.preventDefault();if(saving||!form.reportValidity())return;
+   event.preventDefault();if(saving||editingAssignor||!form.reportValidity())return;
    const values=Object.fromEntries([...new FormData(form)].map(([key,value])=>[key,value.trim()]));
    for(const [key,label,required] of definition.fields)if(required&&!values[key]){error.textContent=`${label} is required.`;return;}
    if(type==='official'&&loadAssociations&&!associationPicker)return;
    if(associationPicker)values.associationIds=associationPicker.values();
-   if(assignorList){
-    values.assignorContacts=[...assignorList.children].map(row=>{
-     const [name,phone,email]=row.querySelectorAll('input');
-     return {name:name.value.trim(),phone:phone.value.trim(),email:email.value.trim()};
-    });
-   }
+   if(assignorContacts)values.assignorContacts=assignorContacts;
    saving=true;busy=true;controls();render();for(const control of form.elements)control.disabled=true;associationPicker?.setDisabled(true);error.textContent='Saving…';
    try{
     await send(url(record?'records':'create',record),record?'PUT':'POST',record?{...values,version:record.version}:values);
@@ -188,7 +261,7 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
    }).catch(loadError=>{if(dialog===editor)error.textContent=loadError.message;});
   }
  }
- if(search)search.oninput=render;
+ search.oninput=render;
  add.onclick=()=>openForm(null);refresh.onclick=load;
- return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];if(search)search.value='';siteFilters.forEach(([,input])=>input.value='');refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
+ return {load,openCreate:(prefill,onSaved)=>openForm(null,prefill,onSaved),setCanWrite(value){canWrite=value;controls();render();},clear(){++generation;busy=false;canWrite=false;records=[];associationsById.clear();search.value='';siteFilters.forEach(([,input])=>input.value='');refresh.textContent='Refresh';if(dialog){dialog.close();dialog.remove();dialog=null;}list.replaceChildren();setMessage('');controls();}};
 }

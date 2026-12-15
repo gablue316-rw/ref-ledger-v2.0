@@ -8,7 +8,7 @@ import {changeGameStatuses} from './game-status.js';
 import {createGameActions} from './game-actions.js';
 import {bulkGames} from './game-bulk.js';
 import {editGame} from './game-editor.js';
-import {responseError} from './game-data.js';
+import {inputDate,responseError} from './game-data.js';
 import { Browser } from '@capacitor/browser';
 import {login, logout, apiGet, apiRequest, registerAccount, sessionEndedEvent} from './auth.js';
 import {createAnnouncementBanner,startAnnouncementLoop,announcementURL} from './announcements.js';
@@ -29,7 +29,7 @@ const $=id=>document.getElementById(id),
   currency:'USD'
  }).format(n);
 
-let busy=false,authBusy=false,generation=0,canWrite=false,activePage='games';
+let busy=false,authBusy=false,generation=0,canWrite=false,activePage='overview';
 const expenses=createExpenses();
 let gameFilters=bindGameFilters($('filters'),{sports:[],associations:[],sites:[],levels:[]});
 const reports=createReports($('reports-root'));
@@ -65,17 +65,14 @@ const catalogs=Object.fromEntries([['officials','official'],['associations','ass
  const catalog=await loadCatalog();
  if(current===generation)gameFilters.updateCatalog(catalog);
 },undefined,async()=>(await loadCatalog()).associations)]));
-const closeMenu=()=>{$('menu-options').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');};
+const pageTitles={overview:'Dashboard',games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger',contact:'Contact'};
 function showPage(page){
- activePage=page;closeMenu();
- const titles={games:'Games',expenses:'Expenses',reports:'Reports',payments:'Payments',officials:'Officials',associations:'Associations',sites:'Sites',settings:'Settings',help:'Ask Ref Ledger',contact:'Contact'};
- $('page-title').textContent=titles[page];
- $('dashboard').hidden=page!=='games';
- for(const p of Object.keys(titles)){
-  const section=$(`${p}-page`);
-  if(section)section.hidden=page!==p;
+ activePage=page;
+ $('page-title').textContent=pageTitles[page];
+ for(const p of Object.keys(pageTitles)){
+  $(`${p}-page`).hidden=page!==p;
   const nav=$(`nav-${p}`);
-  if(nav){if(p===page)nav.setAttribute('aria-current','page');else nav.removeAttribute('aria-current');}
+  if(p===page)nav.setAttribute('aria-current','page');else nav.removeAttribute('aria-current');
  }
  message('');
  if(page==='expenses')expenses.load();
@@ -83,24 +80,18 @@ function showPage(page){
  if(page==='payments')payments.load();
  if(page==='settings')settings.load();
  if(catalogs[page])catalogs[page].load();
+ window.scrollTo(0,0);
 }
-$('menu-toggle').onclick=()=>{const open=$('menu-options').hidden;$('menu-options').hidden=!open;$('menu-toggle').setAttribute('aria-expanded',String(open));};
-$('nav-games').onclick=()=>showPage('games');
-$('nav-expenses').onclick=()=>showPage('expenses');
-$('nav-reports').onclick=()=>showPage('reports');
-$('nav-payments').onclick=()=>showPage('payments');
-$('nav-settings').onclick=()=>showPage('settings');
-$('nav-help').onclick=()=>showPage('help');
-$('nav-contact').onclick=()=>showPage('contact');
-for(const page of Object.keys(catalogs))$(`nav-${page}`).onclick=()=>showPage(page);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
-document.addEventListener('click',e=>{if(!$('navigation').contains(e.target))closeMenu();});
+for(const page of Object.keys(pageTitles)){
+ $(`nav-${page}`).onclick=()=>showPage(page);
+}
+$('view-all-games').onclick=()=>showPage('games');
+$('refresh-overview').onclick=()=>load();
 const refreshGameCatalog=()=>{const current=generation;return (catalog,officials)=>{if(current===generation){gameFilters.updateCatalog(catalog);gameFilters.updateOfficials(officials);}};};
 $('add-game').onclick=()=>editGame(null,async()=>{await load();message('Game added successfully. Adjust the filters if it is not shown.');},refreshGameCatalog());
-const gameActions=createGameActions({container:$('games'),
+const gameActions=createGameActions({container:$('games'),selectionToggle:$('select-games'),
  onEdit:g=>editGame(g,async text=>{await load();message(text);},refreshGameCatalog()),
  onDelete:g=>bulkGames([g],'DELETE',load),
- onBulk:(games,method)=>bulkGames(games,method,load),
  onStatus:(games,status)=>changeGameStatuses(games,status,load)
 });
 
@@ -108,7 +99,8 @@ function updateControls() {
  for (const id of ['login','reauth','logout','refresh']) $(id).disabled=busy||authBusy;
  signupButton.disabled=busy||authBusy;
  gameActions.setDisabled(busy||authBusy||!canWrite);
- for(const id of ['menu-toggle','nav-games','nav-expenses','nav-reports','nav-payments','nav-officials','nav-associations','nav-sites','nav-settings','nav-help','nav-contact','clear-game-filters'])$(id).disabled=busy||authBusy;
+ for(const id of [...Object.keys(pageTitles).map(page=>`nav-${page}`),'clear-game-filters','view-all-games','refresh-overview'])$(id).disabled=busy||authBusy;
+ for(const button of document.querySelectorAll('#upcoming-list button,[data-pending-range],#game-filter-toggle'))button.disabled=busy||authBusy;
  $('add-game').disabled=busy||authBusy||!canWrite;
  reports.setCanWrite(canWrite);
  payments.setCanWrite(canWrite);
@@ -123,31 +115,111 @@ const announcements=createAnnouncementBanner({banner:$('announcement-banner'),te
  },
  watch:apply=>startAnnouncementLoop({apply,request:known=>apiRequest(announcementURL(config.apiBase,known),'GET',undefined,{},35000)})});
 
+function setGameFilterPanel(open){
+ $('filters').hidden=!open;
+ $('game-filter-toggle').setAttribute('aria-expanded',String(open));
+}
+
+$('game-filter-toggle').onclick=()=>setGameFilterPanel($('filters').hidden);
+for(const button of document.querySelectorAll('[data-pending-range]')){
+ button.onclick=()=>{
+  if(busy||authBusy)return;
+  const {today,tomorrow,through}=pendingGameWindow();
+  const [from,end]={today:[today,today],tomorrow:[tomorrow,tomorrow],week:[today,through]}[button.dataset.pendingRange];
+  resetGameFilters();
+  const fields=$('filters').elements;
+  fields.begindate.value=from;
+  fields.enddate.value=end;
+  showPage('games');
+  setGameFilterPanel(true);
+  load();
+ };
+}
+
 function showPendingCounts({today='—',tomorrow='—',week='—'}={},error=''){
- $('pending-today').textContent=today;
- $('pending-tomorrow').textContent=tomorrow;
- $('pending-week').textContent=week;
- const status=$('pending-games-message');
- status.textContent=error;
- status.hidden=!error;
+ for(const [key,count] of Object.entries({today,tomorrow,week})){
+  for(const node of document.querySelectorAll(`[data-pending="${key}"]`))node.textContent=count;
+ }
+ for(const node of document.querySelectorAll('[data-pending-message]')){
+  node.textContent=error;
+  node.hidden=!error;
+ }
+}
+
+function renderUpcoming(games){
+ const totals=games?summarize(games):null;
+ $('upcoming-assignments').textContent=totals?.assignments??'—';
+ $('upcoming-games').textContent=totals?.games??'—';
+ $('upcoming-earnings').textContent=totals?currency(totals.earnings):'—';
+ const list=$('upcoming-list');
+ list.replaceChildren();
+ if(!games)return;
+ if(!games.length){list.textContent='No upcoming pending assignments.';return;}
+ for(const game of games){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='upcoming-card';
+  button.disabled=busy||authBusy;
+  const site=document.createElement('strong');
+  site.textContent=game.Site||'Site unavailable';
+  const schedule=document.createElement('span');
+  schedule.textContent=[game.Date,game.Time].filter(Boolean).join(' · ');
+  const association=document.createElement('span');
+  association.textContent=game.Association;
+  button.append(site,schedule,association);
+  const position=orderedOfficials(game).find(official=>isSignedInOfficial(official))?.title;
+  if(position){
+   const role=document.createElement('small');
+   role.className='upcoming-role';
+   role.textContent=position;
+   button.append(role);
+  }
+  button.onclick=async()=>{
+   const openDetails=()=>{
+    const card=[...$('games').querySelectorAll('.game[data-game-id]')].find(card=>card.dataset.gameId===String(game.GameId)&&card.dataset.association===game.Association);
+    const toggle=card?.querySelector('.game-details-toggle');
+    if(!toggle)return false;
+    if(toggle.getAttribute('aria-expanded')==='false')toggle.click();
+    toggle.focus({preventScroll:true});
+    card.scrollIntoView({block:'start'});
+    return true;
+   };
+   showPage('games');
+   if(openDetails())return;
+   resetGameFilters();
+   await load();
+   if(activePage==='games')openDetails();
+  };
+  list.append(button);
+ }
 }
 
 async function loadPendingCounts(current){
  try{
   const window=pendingGameWindow();
-  const response=await apiGet(dashboardURL(config.apiBase,{
-   status:'Pending',begindate:window.today,enddate:window.through
-  }));
+  const response=await apiGet(dashboardURL(config.apiBase,{status:'Pending',begindate:window.today}));
   if(current!==generation)return;
+  let games=response.data;
   if(response.status===404&&response.data?.message==='No games were found matching your search criteria.'){
-   showPendingCounts({today:0,tomorrow:0,week:0});
-   return;
+   games=[];
+  }else if(response.status!==200||!Array.isArray(games)){
+   throw new Error('Invalid pending games response');
   }
-  if(response.status!==200||!Array.isArray(response.data))throw new Error('Invalid pending games response');
-  showPendingCounts(countPendingGames(response.data,window));
+  const upcoming=games.filter(game=>game.Status==='Pending'&&inputDate(game.Date.split(' ')[0])>=window.today);
+  showPendingCounts(countPendingGames(upcoming,window));
+  renderUpcoming(upcoming);
  }catch{
-  if(current===generation)showPendingCounts(undefined,'Unable to load pending counts. Tap Refresh to retry.');
+  if(current===generation){
+   showPendingCounts(undefined,'Unable to load upcoming games. Tap Refresh to retry.');
+   renderUpcoming();
+  }
  }
+}
+
+function resetGameFilters(){
+ $('filters').reset();
+ gameFilters.clearAll();
+ gameFilters.setValues('status',['Pending']);
 }
 
 function clearDashboard() {
@@ -156,16 +228,21 @@ function clearDashboard() {
  closeGameEmail();
  ++generation;
  showPendingCounts();
- $('filters').reset();gameFilters.clearAll();gameFilters.updateOfficials([]);gameFilters.setValues('status',['Pending']);
+ renderUpcoming();
+ signedInOfficialId='';
+ setGameFilterPanel(false);
+ resetGameFilters();
+ gameFilters.updateOfficials([]);
  clearHelp();$('help-page').hidden=true;
  clearContact();$('contact-page').hidden=true;
- expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='games';$('page-title').textContent='Games';$('navigation').hidden=true;$('expenses-page').hidden=true;closeMenu();
+ expenses.clear();reports.clear();payments.clear();settings.clear();canWrite=false;activePage='overview';$('page-title').textContent=pageTitles.overview;$('navigation').hidden=true;$('expenses-page').hidden=true;
  $('reports-page').hidden=true;$('payments-page').hidden=true;$('settings-page').hidden=true;
  for(const [page,catalog] of Object.entries(catalogs)){catalog.clear();$(`${page}-page`).hidden=true;}
  gameActions.reset();
  $('games').replaceChildren();
  for (const id of ['assignments','gameCount','earnings']) $(id).textContent='—';
- $('dashboard').hidden=true;
+ $('overview-page').hidden=true;
+ $('games-page').hidden=true;
  $('signin').hidden=false;
  $('logout').hidden=true;
 }
@@ -176,7 +253,7 @@ function message(text){
 
 const phoneDialer=registerPlugin('PhoneDialer');
 
-function appendContactActions(line, person, game) {
+function appendContactActions(line, person, game, isSelf=false) {
  if(!person?.phone)return;
  const actions=document.createElement('span');
  actions.className='contact-actions';
@@ -186,6 +263,9 @@ function appendContactActions(line, person, game) {
  text.title=`Text ${person.name}`;
  text.innerHTML='<span aria-hidden="true">💬</span>';
  text.onclick=()=>officialText.openIndividual(person,game);
+ actions.append(text);
+ line.append(actions);
+ if(isSelf)return;
 
  const call=document.createElement('a');
  call.href=`tel:${person.phone}`;
@@ -201,8 +281,7 @@ function appendContactActions(line, person, game) {
    message('Unable to open the phone dialer.');
   }
  };
- actions.append(text,call);
- line.append(actions);
+ actions.append(call);
 }
 
 const contactForm=$('contact-form');
@@ -253,11 +332,43 @@ async function mobileGameEmailRequest(query, method, payload){
  return response.data;
 }
 
-function addGameEmail(container,game,kind,label,officialId=''){
+function addGameEmail(container,game,kind,label,officialId='',crewIds){
  if(!canWrite)return;
+ const request=crewIds?async(query,method,payload)=>{
+  const data=await mobileGameEmailRequest(query,method,payload);
+  return method==='GET'?data.filter(contact=>crewIds.has(String(contact.id))):data;
+ }:mobileGameEmailRequest;
  appendGameEmailButton(container,label,()=>openGameEmail(
-  {id:String(game.GameId),association:game.Association},kind,officialId,mobileGameEmailRequest
+  {id:String(game.GameId),association:game.Association},kind,officialId,request
  ),kind==='officials');
+ if(kind==='officials')container.lastElementChild.append(' Group email');
+}
+
+let signedInOfficialId='';
+function isSignedInOfficial(official){
+ return signedInOfficialId!==''&&String(official.officialId)===signedInOfficialId;
+}
+async function resolveSignedInOfficial(email){
+ const normalized=String(email??'').trim().toLowerCase();
+ if(!normalized)return '';
+ try{
+  const response=await apiGet(new URL('/api/mobile/catalog/records/official',config.apiBase).href);
+  if(response.status!==200||!Array.isArray(response.data))return '';
+  const matching=response.data.filter(record=>String(record.email??'').trim().toLowerCase()===normalized);
+  return matching.length===1?String(matching[0].id??''):'';
+ }catch{
+  return '';
+ }
+}
+function orderedOfficials(game){
+ return [...(game.Officials??[])].sort((a,b)=>{
+  if(String(game.Sport).toLowerCase()==='basketball'){
+   const order={R:0,U1:1,U2:2};
+   const rank=(order[String(a.title).toUpperCase()]??3)-(order[String(b.title).toUpperCase()]??3);
+   if(rank)return rank;
+  }
+  return (a.displayOrder??0)-(b.displayOrder??0);
+ });
 }
 
 function render(games, officials){
@@ -273,49 +384,87 @@ function render(games, officials){
  for(const g of games){
   const card=document.createElement('article');
   card.className='game';
-
-  for(const [tag,text] of [
-   ['small',`${g.Status} · ${g.Sport} · ${g.Level}`],
-   ['h2',`${g.Date} · ${g.Time}`],
-   ['p',(()=>{const count=Number(g.NumOfGames??g.numOfGames??0);return Number.isFinite(count)&&count>=0?`${count} ${count===1?'game':'games'}`:'Game count unavailable';})()],
-   ['p',`${g.Home||'—'} vs ${g.Visitor||'—'}`],
-   ['p',`${g.Association} · Game ${g.GameId}`],
-   ['strong',currency(assignmentEarnings(g))]
-  ]){
-   const el=document.createElement(tag);
-   el.textContent=text??'';
-   card.append(el);
-  }
-
-  const siteLine=document.createElement('p');
+  card.dataset.gameId=String(g.GameId);
+  card.dataset.association=g.Association;
+  const head=document.createElement('div');
+  head.className='game-card-head';
+  const info=document.createElement('div');
+  const title=document.createElement('h2');
   const siteAddress=String(g.SiteAddress??g.siteAddress??'').trim();
-  if(siteAddress){
-   const siteLink=document.createElement('a');
-   siteLink.href=googleMapsSearchURL(siteAddress);
-   siteLink.target='_blank';
-   siteLink.rel='noopener noreferrer';
-   siteLink.textContent=g.Site||'—';
-   siteLine.append(siteLink);
-  }else{
-   siteLine.textContent=g.Site||'—';
+  const siteName=g.Site||'Site unavailable';
+  const makeSiteLink=()=>{
+   const link=document.createElement('a');
+   link.href=googleMapsSearchURL(siteAddress);
+   link.target='_blank';link.rel='noopener noreferrer';link.textContent=siteName;
+   return link;
+  };
+  title.append(siteAddress?makeSiteLink():siteName);
+  const schedule=document.createElement('p');
+  schedule.textContent=[g.Date,g.Time].filter(Boolean).join(' · ');
+  const count=Number(g.NumOfGames??g.numOfGames??0);
+  const meta=document.createElement('p');
+  meta.textContent=`${g.Association} · ${count} ${count===1?'game':'games'}`;
+  info.append(title,schedule,meta);head.append(info);
+  const details=document.createElement('div');
+  details.className='game-details';details.hidden=true;
+  details.id=`game-details-${$('games').childElementCount}`;
+  const detailsToggle=document.createElement('button');
+  detailsToggle.type='button';
+  detailsToggle.className='game-details-toggle';
+  detailsToggle.textContent='Game details';
+  detailsToggle.setAttribute('aria-expanded','false');
+  detailsToggle.setAttribute('aria-controls',details.id);
+  detailsToggle.onclick=()=>{
+   details.hidden=!details.hidden;
+   detailsToggle.setAttribute('aria-expanded',String(!details.hidden));
+  };
+  card.append(head,details);
+  const matchup=document.createElement('h3');
+  matchup.textContent=`${g.Home||'—'} vs ${g.Visitor||'—'}`;
+  details.append(matchup);
+  const data=document.createElement('div');
+  data.className='game-detail-meta';
+  const siteLine=document.createElement('span');
+  siteLine.append(g.Field||'—');
+  if(siteAddress)siteLine.append(' · ',makeSiteLink());
+  const classification=document.createElement('span');
+  classification.textContent=[g.Sport,g.Level].filter(Boolean).join(' · ');
+  const earnings=document.createElement('strong');
+  earnings.textContent=currency(assignmentEarnings(g));
+  const taxYear=document.createElement('span');
+  taxYear.textContent=g.TaxYear?`Tax year ${g.TaxYear}`:'';
+  const gameId=document.createElement('span');
+  gameId.textContent=`Game ${g.GameId}`;
+  data.append(classification,earnings,siteLine,taxYear,gameId);
+  details.append(data);
+  if(g.Notes){
+   const notes=document.createElement('p');
+   notes.textContent=g.Notes;details.append(notes);
   }
-  siteLine.append(document.createTextNode(` · Field: ${g.Field||'—'}`));
-  card.insertBefore(siteLine,card.children[3]||null);
 
-  for(const official of g.Officials||[]){
+  const crew=orderedOfficials(g);
+  const officialHeading=document.createElement('h2');
+  officialHeading.textContent='Officials';
+  details.append(officialHeading);
+  for(const official of crew){
    const el=document.createElement('p');
    const contact=findContact(official);
    el.textContent=`${official.title||''}: ${official.name||contact?.name||'Unassigned'}`;
-   appendContactActions(el,contact,g);
+   appendContactActions(el,contact,g,isSignedInOfficial(official));
    if(canWrite&&emailOfficialIds.has(String(official.officialId))){
     const emailAction=document.createElement('span');emailAction.className='contact-actions';
     addGameEmail(emailAction,g,'official',`Email ${official.name||contact?.name||'official'}`,String(official.officialId));
     el.append(emailAction);
    }
-   card.append(el);
+   details.append(el);
+  }
+  if(g.ECO&&!crew.some(official=>String(official.title).toUpperCase()==='ECO')){
+   const ecoLine=document.createElement('p');
+   ecoLine.textContent=`ECO: ${g.ECO}`;
+   details.append(ecoLine);
   }
 
-  const assigned=(g.Officials??[]).filter(official=>official.officialId);
+  const assigned=crew.filter(official=>official.officialId&&String(official.title).trim().toUpperCase()!=='ECO');
   if(assigned.length){
    const {recipients}=textRecipientsFromContacts(assigned,findContact);
    const actions=document.createElement('span');
@@ -325,7 +474,7 @@ function render(games, officials){
     groupText.type='button';
     groupText.title='Group text officials';
     groupText.setAttribute('aria-label',groupText.title);
-    groupText.innerHTML='<span class="group-text-icon" aria-hidden="true"><span>💬</span><span>💬</span></span>';
+    groupText.innerHTML='<span aria-hidden="true">💬</span> Group text';
     groupText.onclick=()=>officialText.open(g,assigned);
     actions.append(groupText);
    }
@@ -333,9 +482,9 @@ function render(games, officials){
     .map(official=>String(official.officialId))
     .filter(id=>emailOfficialIds.has(id)));
    if(assignedEmailIds.size>=2){
-    addGameEmail(actions,g,'officials','Email group of officials');
+    addGameEmail(actions,g,'officials','Group email','',new Set(assigned.map(official=>String(official.officialId))));
    }
-   if(actions.childElementCount)card.append(actions);
+   if(actions.childElementCount){actions.classList.add('game-group-actions');officialHeading.after(actions);}
   }
 
   const assignor=String(g.Assignor??'').trim();
@@ -350,19 +499,20 @@ function render(games, officials){
      assignorLine.append(emailAction);
     }
    }
-   card.append(assignorLine);
+   details.append(assignorLine);
   }
 
-  gameActions.decorate(card,g);
+  gameActions.decorate(card,g,detailsToggle,details);
   $('games').append(card);
  }
 
  $('signin').hidden=true;
- $('dashboard').hidden=activePage!=='games';
+ $('overview-page').hidden=activePage!=='overview';
+ $('games-page').hidden=activePage!=='games';
  $('navigation').hidden=false;
  $('logout').hidden=false;
  announcements.start();
- message(games.length?'':'No games match these filters.');
+ message(activePage==='games'&&!games.length?'No games match these filters.':'');
 }
 
 let freshSignInRequired=false;
@@ -446,11 +596,12 @@ async function load(created = []){
   if(current!==generation)return;
   gameFilters.updateCatalog(catalog);
   let officialDirectoryFailed=false;
-  const officials=await refreshOfficialFilter(current).catch(()=>{
-   officialDirectoryFailed=true;
-   return [];
-  });
+  const [officials,selfId]=await Promise.all([
+   refreshOfficialFilter(current).catch(()=>{officialDirectoryFailed=true;return [];}),
+   resolveSignedInOfficial(access.status===200?access.data?.contactEmail:'')
+  ]);
   if(current!==generation)return;
+  signedInOfficialId=selfId;
   render(r.data,officials);
   if(Array.isArray(created)&&created.length){
    message(`Added ${created.join(" and ")}. ${r.data.length?"See the filtered results below.":"No games match these filters yet."}`);
@@ -464,6 +615,8 @@ async function load(created = []){
    $('assignments').textContent='—';
    $('gameCount').textContent='—';
    $('earnings').textContent='—';
+   showPendingCounts();
+   renderUpcoming();
    message(error.message||'Unable to connect. Please retry.');
   }
  }finally{
@@ -524,11 +677,12 @@ $('refresh').onclick=load;
 
 $('filters').onsubmit=e=>{
  e.preventDefault();
+ const {begindate,enddate}=$('filters').elements;
+ if(!begindate.value||!enddate.value||begindate.value<=enddate.value)setGameFilterPanel(false);
  load();
 };
 $('clear-game-filters').onclick=()=>{
- $('filters').reset();
- gameFilters.clearAll();
+ resetGameFilters();
  load();
 };
 

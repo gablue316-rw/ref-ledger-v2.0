@@ -51,10 +51,10 @@ export function bindGameCatalog(inputs,catalog,saved={},creating=false){
 export function bindGameFilters(form,catalog){
  const keys=['status','sport','association','assignor','site','level','official'];
  const labels={status:'Status',sport:'Sport',association:'Association',assignor:'Assignor',site:'Site',level:'Level',official:'Official'};
- const allLabels={status:'All statuses',sport:'All sports',association:'All associations',assignor:'All assignors',site:'All sites',level:'All levels',official:'All officials'};
+ const allLabels={status:'All',sport:'All sports',association:'All associations',assignor:'All assignors',site:'All sites',level:'All levels',official:'All officials'};
  const initial=new FormData(form);
  const options={
-  status:['Pending','Completed','Paid','Cancelled'],
+  status:['Paid','Pending','Completed'],
   sport:catalog.sports||[],
   association:(catalog.associations||[]).map(item=>item.id),
   assignor:[...new Set((catalog.associations||[]).flatMap(item=>['Unassigned',...(item.assignors||[])]))],
@@ -66,7 +66,7 @@ export function bindGameFilters(form,catalog){
  for(const key of keys){
   controls[key]=createMultiSelect(form.querySelector(`[data-filter="${key}"]`),{
    name:key,label:labels[key],allLabel:allLabels[key],values:options[key],
-   sortValues:key==='official'?()=>0:undefined,
+   sortValues:key==='official'||key==='status'?()=>0:undefined,
    selected:initial.getAll(key).length?initial.getAll(key):(key==='status'?['Pending']:[])
   });
  }
