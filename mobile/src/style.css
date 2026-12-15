@@ -267,6 +267,12 @@ body:has(#navigation:not([hidden])) main{padding-bottom:calc(90px + env(safe-are
 .payment-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
 .payment-fields label{gap:4px;min-width:0;font-size:.75rem}
 .payment-fields input,.payment-fields select{min-height:44px;padding:6px;font-size:.9rem}
+.payment-filter-toggle{display:inline-flex;align-items:center;gap:6px}
+.payment-filter-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.payment-filter-toggle[aria-expanded="true"]{background:#d3ebe3;color:#084d48;box-shadow:inset 0 0 0 1px #72a9a1}
+.payment-filters.mobile-page-form{grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0;padding:12px}
+.payment-filters .mobile-actions button{flex:1}
+.payment-filters .mobile-actions button.secondary,.payment-filters .mobile-message{margin:0}
 .payment-expected{background:#e0f0e9;border-radius:8px;margin:0;padding:4px 8px;min-height:44px;display:grid;align-content:center;color:#36554d;font-size:.72rem}
 .payment-expected strong{color:#075b52;font-size:.95rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .payment-picker-toolbar{display:flex;align-items:center;justify-content:space-between;gap:6px}

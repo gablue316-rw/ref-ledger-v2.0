@@ -49,7 +49,7 @@ export function createPayments(root){
  root.innerHTML=`
   <div class="page-actions payment-toolbar">
    <button type="button" id="mobile-payment-add">Add payment</button>
-   <button type="button" id="mobile-payment-search" class="secondary">Search payments</button>
+   <button type="button" id="mobile-payment-search" class="secondary payment-filter-toggle" aria-controls="mobile-payment-filter" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>Filters</button>
   </div>
   <dialog id="mobile-payment-add-dialog" class="mobile-dialog payment-dialog" aria-labelledby="payment-add-title">
    <h3 id="payment-add-title">Add payment</h3>
@@ -73,25 +73,24 @@ export function createPayments(root){
     <div class="mobile-actions wide"><button type="submit" id="mobile-payment-save">Record payment</button><button type="button" id="mobile-payment-add-cancel" class="secondary">Cancel</button></div>
    </form>
   </dialog>
-  <dialog id="mobile-payment-search-dialog" class="mobile-dialog payment-dialog" aria-labelledby="payment-search-title">
-   <h3 id="payment-search-title">Search payments</h3>
-   <form id="mobile-payment-filter" class="mobile-page-form">
-    <label>Payment ID<input name="paymentId"></label>
-    <label>Payment date<input name="date" type="date"></label>
-    <label>Tax Year<input name="taxYear" inputmode="numeric" maxlength="4" placeholder="All years"></label>
-    <label>Association<select name="association"><option value="">All associations</option></select></label>
-    <label>Amount<input name="amount" type="number" min="0" step="0.01"></label>
-    <label>Game IDs<input name="gameIdFilter" placeholder="1,2,3-5"></label>
-    <div class="mobile-actions wide"><button type="submit">Search payments</button><button type="reset" class="secondary">Clear filters</button><button type="button" id="mobile-payment-search-cancel" class="secondary">Close</button></div>
-    <p id="mobile-payment-search-message" class="mobile-message mobile-error wide" role="alert"></p>
-   </form>
-  </dialog>
   <section class="payment-history-panel">
    <dl class="totals payment-totals" aria-label="Payment totals">
     <div><dt>Payments</dt><dd id="payment-total-count">—</dd></div>
     <div><dt>Linked games</dt><dd id="payment-total-games">—</dd></div>
     <div><dt>Total paid</dt><dd id="payment-total-amount">—</dd></div>
    </dl>
+   <form id="mobile-payment-filter" class="mobile-page-form payment-filters" aria-label="Payment filters" hidden>
+    <div class="wide payment-fields">
+     <label>Payment ID<input name="paymentId"></label>
+     <label>Game IDs<input name="gameIdFilter" placeholder="1,2,3-5"></label>
+     <label>Payment date<input name="date" type="date"></label>
+     <label>Tax year<input name="taxYear" inputmode="numeric" maxlength="4" placeholder="All years"></label>
+     <label>Association<select name="association"><option value="">All associations</option></select></label>
+     <label>Amount<input name="amount" type="number" min="0" step="0.01" placeholder="Any amount"></label>
+    </div>
+    <div class="mobile-actions wide"><button type="submit">Apply filters</button><button type="reset" class="secondary">Reset filters</button></div>
+    <p id="mobile-payment-search-message" class="mobile-message mobile-error wide" role="alert"></p>
+   </form>
    <h3>Payment history</h3>
    <p id="mobile-payment-history-message" class="mobile-message" role="status" aria-live="polite"></p>
    <div id="mobile-payment-history"></div>
@@ -118,7 +117,7 @@ export function createPayments(root){
  const form=root.querySelector('#mobile-payment-form');
  const filterForm=root.querySelector('#mobile-payment-filter');
  const addDialog=root.querySelector('#mobile-payment-add-dialog');
- const searchDialog=root.querySelector('#mobile-payment-search-dialog');
+ const filterToggle=root.querySelector('#mobile-payment-search');
  const searchMessage=root.querySelector('#mobile-payment-search-message');
  const associationInput=form.elements.namedItem('association');
  const selectAll=root.querySelector('#mobile-payment-select-all');
@@ -345,7 +344,7 @@ export function createPayments(root){
   root.querySelector('#mobile-payment-save').disabled=!canWrite||busy||recording||!getSelectedGames().length||form.elements.namedItem('amount').value==='';
   root.querySelector('#mobile-payment-add').disabled=!canWrite||busy||recording;
   root.querySelector('#mobile-payment-add-cancel').disabled=recording;
-  root.querySelector('#mobile-payment-search').disabled=busy||searching;
+  filterToggle.disabled=busy||searching;
   root.querySelectorAll('#mobile-payment-filter input,#mobile-payment-filter select,#mobile-payment-filter button').forEach(control=>control.disabled=busy||searching);
   root.querySelectorAll('#mobile-payment-history .registry-icon').forEach(button=>button.disabled=busy||recording||searching||!canWrite);
   editForm.querySelectorAll('input,select,button[type=submit]').forEach(control=>control.disabled=!canWrite||busy);
@@ -374,21 +373,23 @@ export function createPayments(root){
  root.querySelector('#mobile-payment-add').onclick=()=>{renderEligibleGames();addDialog.showModal();};
  root.querySelector('#mobile-payment-add-cancel').onclick=()=>addDialog.close();
  addDialog.addEventListener('cancel',event=>{if(recording)event.preventDefault();});
- root.querySelector('#mobile-payment-search').onclick=()=>{searchMessage.textContent='';searchDialog.showModal();};
- root.querySelector('#mobile-payment-search-cancel').onclick=()=>searchDialog.close();
- searchDialog.addEventListener('cancel',event=>{if(searching)event.preventDefault();});
- async function searchPayments(closeOnSuccess){
+ function setFiltersOpen(open){
+  filterForm.hidden=!open;
+  filterToggle.setAttribute('aria-expanded',String(open));
+ }
+ filterToggle.onclick=()=>setFiltersOpen(filterForm.hidden);
+ async function searchPayments(){
   if(busy||searching)return;
   const filters=new FormData(filterForm);
   searching=true;syncWriteState();searchMessage.textContent='';setMessage(message,'Searching payments…');
-  try{await loadHistory(filters);if(closeOnSuccess)searchDialog.close();}
+  try{await loadHistory(filters);}
   catch(error){
    const text=error.message||'Unable to search payments.';
    searchMessage.textContent=text;setMessage(message,text,'error');
   }finally{searching=false;syncWriteState();}
  }
- filterForm.addEventListener('submit',event=>{event.preventDefault();searchPayments(true);});
- filterForm.addEventListener('reset',()=>setTimeout(()=>{if(initialized&&searchDialog.open)searchPayments(false);},0));
+ filterForm.addEventListener('submit',event=>{event.preventDefault();searchPayments();});
+ filterForm.addEventListener('reset',()=>setTimeout(()=>{if(initialized&&!filterForm.hidden)searchPayments();},0));
  form.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!canWrite||busy||recording)return;
@@ -456,6 +457,6 @@ export function createPayments(root){
  return {load,setCanWrite(value){canWrite=value;syncWriteState();},clear(){
   ++historyGeneration;games=[];initialized=false;form.reset();filterForm.reset();gameList.replaceChildren();root.querySelector('#mobile-payment-history').replaceChildren();
   form.elements.namedItem('date').value=localDate();form.elements.namedItem('taxYear').value=form.elements.namedItem('date').value.slice(0,4);
-  addDialog.close();searchDialog.close();editDialog.close();showPaymentTotals();setMessage(message,'');setMessage(gameMessage,'');
+  addDialog.close();setFiltersOpen(false);editDialog.close();searchMessage.textContent='';showPaymentTotals();setMessage(message,'');setMessage(gameMessage,'');
  }};
 }
