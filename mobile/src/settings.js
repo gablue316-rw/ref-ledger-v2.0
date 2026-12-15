@@ -1,3 +1,6 @@
+import {registerReminders} from './pending-reminders.js';
+import {pendingNotifications} from '../../internal/html/components/pending-notifications.js';
+import '../../internal/html/css/pending-notifications.css';
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
 import {responseError} from './game-data.js';
@@ -17,6 +20,11 @@ export function createSettings(root){
    <div id="mobile-supported-sports" class="settings-sport-choices" role="group" aria-labelledby="active-sports-heading"></div>
    <div class="settings-sport-actions"><button type="button" id="mobile-cancel-sports" class="secondary">Cancel</button><button type="button" id="mobile-save-sports">Save sports</button></div>
   </section>
+  <section class="settings-sports" aria-labelledby="notification-heading">
+   <h3 id="notification-heading">Pending Game Notifications</h3>
+   <p>At 7 AM Eastern, get a summary of pending games in the next 48 hours. Choose Android or Both and save to register this phone for push notifications.</p>
+   <div class="pending-notifications"></div>
+  </section>
   <section class="settings-levels" aria-labelledby="mobile-levels-heading">
    <div class="settings-level-toolbar"><h3 id="mobile-levels-heading">Levels</h3><button type="button" id="mobile-add-level">Add level</button></div>
    <p>New levels are created inactive and must be activated before selecting them on games.</p>
@@ -33,6 +41,8 @@ export function createSettings(root){
    </form>
   </dialog>`;
 
+ const notifications=pendingNotifications(root.querySelector('.pending-notifications'),
+  payload=>apiRequest(url('/api/mobile/settings/notifications'),payload?'POST':'GET',payload),true,{registerReminders});
  const message=root.querySelector('#mobile-settings-message');
  const supported=root.querySelector('#mobile-supported-sports');
  const levelDialog=root.querySelector('#mobile-level-dialog');
@@ -142,6 +152,7 @@ export function createSettings(root){
  }
  async function load(force=false){
   if(busy&&!force)return false;
+  if(!force)notifications.load();
   setMessage(message,'Loading settings…');
   try{
    const [sportsResponse,supportedResponse,levelsResponse]=await Promise.all([
@@ -185,7 +196,8 @@ export function createSettings(root){
    if(await load(true))setMessage(message,level?'Level saved successfully.':'Level added inactive. Activate it before selecting it on a game.','success');
   },levelMessage);
  });
- return {load,setCanWrite(value){canWrite=value;syncWriteState();},clear(){
+ return {load,setCanWrite(value){notifications.setCanWrite(value);canWrite=value;syncWriteState();},clear(){
+  notifications.clear();
   sports=[];levels=[];savedSupported.clear();selectedSupported.clear();supported.replaceChildren();levelsRoot.replaceChildren();
   editingLevel=null;levelDialog.close();levelForm.reset();
   setMessage(message,'');

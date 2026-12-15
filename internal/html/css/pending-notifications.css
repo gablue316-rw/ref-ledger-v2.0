@@ -1,0 +1,14 @@
+.pending-notifications fieldset {border:0;padding:0;margin:14px 0;min-width:0}
+.pending-notifications legend,.pending-notifications .notify-enable {font-weight:700;padding:0}
+.pending-notifications .notify-options {display:flex;gap:12px;flex-wrap:wrap}
+.pending-notifications label {display:flex;align-items:center;gap:7px;cursor:pointer;margin:0}
+.pending-notifications input:is([type=radio],[type=checkbox]) {width:18px;height:18px;min-height:0;margin:0;accent-color:#1065a0}
+.pending-notifications fieldset:disabled {opacity:.55}
+.pending-notifications [role=status]:not(:empty) {margin-top:12px;padding:10px 12px;border-radius:8px;font-weight:600;line-height:1.4}
+.pending-notifications .notify-success {background:#e7f7ef;color:#11613d}
+.pending-notifications .notify-error {background:#fff0ef;color:#992020}
+.settings-sports .pending-notifications .notify-options {gap:5px;margin-top:5px}
+.settings-sports .pending-notifications label {padding:5px 6px;min-height:44px;border:1px solid #d8e8e2;border-radius:7px;font-size:.8rem;gap:5px;flex:auto}
+.settings-sports .pending-notifications label:has(:checked) {background:#e0f0e9;color:#075b52}
+.settings-sports .pending-notifications input {accent-color:#075b52}
+.settings-sports .pending-notifications button {min-height:44px}

@@ -556,6 +556,7 @@
 #importRecordsPreview td { padding: 11px; }
 #importRecordsPreview .notes-cell { min-width: 200px; max-width: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
+<link rel="stylesheet" href="/css/pending-notifications.css">
 </head>
 <body>
 <div id="navbar-container">
@@ -672,7 +673,7 @@
 <i class="fa-solid fa-gear"></i>
                 Settings
             </h1>
-<p>Select your active sports and manage competition levels.</p>
+<p>Manage active sports, game notifications and competition levels.</p>
 </header>
 <div aria-live="polite" class="message-box" id="messageBox" role="alert"></div>
 <section aria-labelledby="activeSportsTitle" class="settings-card active-sports-card">
@@ -693,6 +694,21 @@
 <p aria-live="polite" id="supportedSportsMessage" role="status"></p>
 </div>
 </section>
+<section class="settings-card active-sports-card" aria-labelledby="notificationTitle">
+<div class="card-header"><i aria-hidden="true" class="fa-solid fa-bell"></i>
+<div><h2 id="notificationTitle">Pending Game Notifications</h2>
+<p>At 7 AM Eastern, get a summary of pending games in the next 48 hours. For push notifications, save Android or Both on your phone once and grant permission.</p></div></div>
+<div class="card-body pending-notifications" id="notifications"></div>
+</section>
+<script type="module">
+import {pendingNotifications} from '/components/pending-notifications.js';
+pendingNotifications(document.getElementById('notifications'), async payload => {
+    const response = await fetch('/api/settings/notifications', payload ? {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    } : {});
+    return {status:response.status, data:await response.json()};
+}).load();
+</script>
 <div class="settings-grid" style="grid-template-columns: minmax(0, 1fr)">
 <!-- Sports card -->
 
