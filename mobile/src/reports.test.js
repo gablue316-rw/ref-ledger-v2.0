@@ -80,3 +80,19 @@ test('All associations omits the association filter while explicit selections ar
  assert.equal(all.toString(),'taxYear=2025');
  assert.deepEqual(explicit.getAll('association'),['MSO','GOLLC']);
 });
+
+test('association money fields use the same grouping as grand totals',()=>{
+ for(const [type,key] of [
+  ['financial','grossIncome'],['revenue','totGameFees'],['expense','totalExpenses'],
+  ['accounts-receivable','accountsReceivable'],['reconciliation','paymentAmt']
+ ]){
+  const value='$1234.56';
+  const formatted=reportFieldValue(type,key,value);
+  assert.equal(formatted,'$1,234.56');
+  assert.ok(summarizeReport(type,[{[key]:value}]).totals.some(([,total])=>total===formatted));
+  assert.equal(reportFieldValue(type,key,'(1234.56)'),'-$1,234.56');
+ }
+ assert.equal(reportFieldValue('expense','mileage','1260'),'1,260 mi');
+ assert.equal(reportFieldValue('game','TotalEarnings','1234.56'),'$1,234.56');
+ assert.equal(reportFieldValue('game','GameId',1234),'1234');
+});

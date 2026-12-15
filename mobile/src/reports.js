@@ -2,6 +2,7 @@ import {apiRequest} from './auth.js';
 import {config} from './config.js';
 import {createMultiSelect} from './multi-select.js';
 import {responseError} from './game-data.js';
+import {registryTable} from './registry-table.js';
 
 const reportTypes=[
  ['game','Game Report'],['financial','Financial Report'],['revenue','Revenue Report'],
@@ -50,6 +51,24 @@ export function isVisibleReportField(type,key){
 export function appendAssociationParams(params,associations){
  for(const association of associations)params.append('association',association);
 }
+const moneyFields={
+  financial:[['Earnings Before Payroll Deductions','grossIncome'],['Total Expenses','totalExpenses'],['Net Income Before Taxes','netIncome']],
+  revenue:[['Total Game Fees','totGameFees'],['Total Travel Pay','totTravelPay'],['Gross Earnings','grossRevenue'],['Total Assignor Fees','totAssignorFees'],['Payroll Deductions','payrollDeductions'],['Net Revenue','netRevenue']],
+  expense:[['Food','food'],['Dues','dues'],['Camp Fees','campFees'],['Equipment','equipment'],['Total Expenses','totalExpenses']],
+  'accounts-receivable':[['Accounts receivable','accountsReceivable']],
+  reconciliation:[['Payment Amount','paymentAmt'],['Calculated Amount','calculatedAmt']]
+ };
+
+const reportColumns={
+ '1099':[['Amount','amount']],
+ financial:[['Gross income','grossIncome'],['Expenses','totalExpenses'],['Net income','netIncome']],
+ revenue:[['Games','numOfGames'],['Gross earnings','grossRevenue'],['Net revenue','netRevenue']],
+ expense:[['Total expenses','totalExpenses'],['Mileage','mileage']],
+ 'accounts-receivable':[['Accounts receivable','accountsReceivable']],
+ reconciliation:[['Payment amount','paymentAmt'],['Calculated amount','calculatedAmt']]
+};
+const payrollNote='Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings.';
+
 export function reportFieldValue(type,key,value){
  if(type==='game'&&String(key).toLowerCase()==='officials'){
   if(Array.isArray(value)){
@@ -64,7 +83,15 @@ export function reportFieldValue(type,key,value){
   }
   return value?String(value):'Unassigned';
  }
- if(type==='1099'&&String(key).toLowerCase()==='amount')return currency(reportNumber(value));
+ const name=String(key).toLowerCase();
+ const isMoney=(moneyFields[type]??[]).some(([,field])=>field.toLowerCase()===name)
+  || (type==='1099'&&name==='amount')
+  || (type==='game'&&['totalearnings','gamefee','travelpay','assignorfee'].includes(name));
+ if(value!=null&&String(value).trim()!==''){
+  if(isMoney)return currency(reportNumber(value));
+  if(type==='expense'&&name==='mileage')return mileage(reportNumber(value))+' mi';
+  if(type==='revenue'&&name==='numofgames')return reportNumber(value).toLocaleString('en-US');
+ }
  return displayValue(value);
 }
 function reportNumber(value){
@@ -91,24 +118,17 @@ function reportTotals(type,rows){
  if(!rows.length)return [];
  const totals=[];
  const sum=(label,key)=>rows.reduce((value,row)=>value+reportNumber(row?.[key]),0);
- const moneyFields={
-  financial:[['Earnings Before Payroll Deductions','grossIncome'],['Total Expenses','totalExpenses'],['Net Income Before Taxes','netIncome']],
-  revenue:[['Total Game Fees','totGameFees'],['Total Travel Pay','totTravelPay'],['Gross Earnings','grossRevenue'],['Total Assignor Fees','totAssignorFees'],['Payroll Deductions','payrollDeductions'],['Net Revenue','netRevenue']],
-  expense:[['Food','food'],['Dues','dues'],['Camp Fees','campFees'],['Equipment','equipment'],['Total Expenses','totalExpenses']],
-  reconciliation:[['Payment Amount','paymentAmt'],['Calculated Amount','calculatedAmt']]
- };
  if(type==='game'){
   const games=rows.reduce((total,row)=>total+Math.max(0,reportNumber(field(row,'numOfGames','NumOfGames'))||1),0);
   const earnings=rows.reduce((total,row)=>total+reportNumber(field(row,'totalEarnings','TotalEarnings')),0);
   return [['Assignments displayed',String(rows.length)],['Total number of games',String(games)],['Total assignment earnings',currency(earnings)]];
  }
- if(type==='financial'||type==='revenue'||type==='expense'||type==='reconciliation'){
+ if(Object.hasOwn(moneyFields,type)){
   for(const [label,key] of moneyFields[type])totals.push([label,currency(sum(label,key))]);
   if(type==='expense')totals.push(['Mileage',mileage(sum('','mileage'))]);
   if(type==='revenue')totals.unshift(['Number of Games',new Intl.NumberFormat('en-US').format(sum('','numOfGames'))]);
   return totals;
  }
- if(type==='accounts-receivable')return [['Accounts receivable',currency(sum('','accountsReceivable'))]];
  if(type==='1099'){
   const cents=rows.reduce((total,row)=>total+Math.round(reportNumber(row.amount)*100),0);
   return [['Grand Total',currency(cents/100)]];
@@ -123,25 +143,130 @@ function labelFor(key){
  return key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]/g,' ').replace(/\b\w/g,char=>char.toUpperCase());
 }
 
+function element(tag,text){
+ const node=document.createElement(tag);
+ if(text!==undefined)node.textContent=text;
+ return node;
+}
+
+function reportBreakdown(pairs,label){
+ if(!pairs.length)return null;
+ const details=element('details');
+ details.className='report-breakdown';
+ const list=element('dl');
+ for(const [name,value] of pairs)list.append(element('dt',name),element('dd',value));
+ details.append(element('summary',label),list);
+ return details;
+}
+
+function renderReportTable(output,type,rows,totals){
+ const games=type==='game';
+ const columns=reportColumns[type]??[];
+ const years=new Set(rows.map(row=>field(row,'taxYear','TaxYear')).filter(Boolean).map(String));
+ const singleYear=years.size===1&&rows.every(row=>field(row,'taxYear','TaxYear'))?[...years][0]:'';
+ const title=reportTypes.find(([key])=>key===type)[1];
+ const heading=element('h3',title);
+ heading.className='report-table-heading';
+ output.append(heading);
+ if(singleYear){
+  const period=element('p',`Tax year ${singleYear}`);
+  period.className='report-period';output.append(period);
+ }
+ if(games){
+  const summary=element('dl');
+  summary.className='totals report-totals';
+  for(const [name,value] of totals){
+   const item=element('div');
+   item.append(element('dt',name),element('dd',value));
+   summary.append(item);
+  }
+  output.append(summary);
+ }
+ const headings=games?['Date','Assignment','Earnings']:['Association',...columns.map(([label])=>label)];
+ const {table,body}=registryTable(title,headings);
+ table.classList.add('report-table');
+ if(games)table.classList.add('report-games');
+ const visibleKeys=new Set((games?['date','time','site','association','status','numOfGames','totalEarnings']
+  :['association',...columns.map(([,key])=>key)]).map(key=>key.toLowerCase()));
+ if(singleYear||type==='1099')visibleKeys.add('taxyear');
+ if(type==='reconciliation')visibleKeys.add('paymentdate');
+
+ for(const row of rows){
+  const tr=element('tr');
+  const name=games?(field(row,'site','Site')||'Site unavailable'):(field(row,'association','Association')||'—');
+  const entry=element('th',name);
+  entry.scope='row';
+  if(games){
+   const date=field(row,'date','Date','gameDateTime','GameDateTime');
+   const time=field(row,'time','Time');
+   const day=element('td',date||'—');
+   if(time)day.append(element('small',time));
+   tr.append(day);
+   const count=reportNumber(field(row,'numOfGames','NumOfGames'))||1;
+   entry.append(element('small',[field(row,'association','Association'),field(row,'status','Status'),`${count} ${count===1?'game':'games'}`].filter(Boolean).join(' · ')));
+  }else if(type==='1099'&&!singleYear&&row.taxYear){
+   entry.append(element('small',`Tax year ${row.taxYear}`));
+  }else if(type==='reconciliation'&&row.paymentDate){
+   entry.append(element('small',row.paymentDate));
+  }
+  const pairs=Object.entries(row).filter(([key])=>isVisibleReportField(type,key)&&!visibleKeys.has(key.toLowerCase()))
+   .map(([key,value])=>[labelFor(key),reportFieldValue(type,key,value)]);
+  const breakdown=reportBreakdown(pairs,games?'Details':'Breakdown');
+  if(breakdown)entry.append(breakdown);
+  tr.append(entry);
+  if(games){
+   const earnings=field(row,'totalEarnings','TotalEarnings');
+   tr.append(element('td',earnings===''?'—':reportFieldValue(type,'totalEarnings',earnings)));
+  }
+  else for(const [,key] of columns)tr.append(element('td',reportFieldValue(type,key,row[key])));
+  body.append(tr);
+ }
+
+ if(!games){
+  const footer=element('tfoot'),tr=element('tr'),label=element('th','Grand total');
+  label.scope='row';tr.append(label);
+  const summaryByLabel=new Map(totals);
+  const totalsKey=new Map((moneyFields[type]??[]).map(([label,key])=>[key,label]));
+  totalsKey.set('mileage','Mileage');totalsKey.set('numOfGames','Number of Games');
+  if(type==='1099')totalsKey.set('amount','Grand Total');
+  const shownTotals=new Set();
+  for(const [,key] of columns){
+   const name=totalsKey.get(key);
+   const value=summaryByLabel.get(name)??'—';
+   shownTotals.add(name);
+   tr.append(element('td',key==='mileage'?`${value} mi`:value));
+  }
+  const breakdown=reportBreakdown(totals.filter(([name])=>!shownTotals.has(name)),'Breakdown');
+  if(breakdown)label.append(breakdown);
+  footer.append(tr);table.append(footer);
+ }
+ output.append(table);
+ if(type==='financial'){
+  const note=element('p',payrollNote);note.className='report-period';output.append(note);
+ }
+}
+
 export function createReports(root){
  root.innerHTML=`
-  <form id="mobile-report-form" class="mobile-page-form">
+  <form id="mobile-report-form" class="mobile-report-form">
    <label>Report<select name="reportType" id="mobile-report-type"></select></label>
-   <div data-report-filter="association"></div>
-   <label id="report-taxyear-wrap">Tax Year<input name="taxYear" id="report-taxyear" inputmode="numeric" maxlength="4" placeholder="All years"></label>
-   <div id="game-report-filters" class="wide" hidden>
-    <div class="mobile-page-form">
-     <div data-report-filter="status"></div><div data-report-filter="sport"></div>
-     <div data-report-filter="assignor"></div><div data-report-filter="site"></div>
-     <div data-report-filter="level"></div><div data-report-filter="official"></div>
-     <div data-report-filter="eco"></div>
-     <label>From<input type="date" name="begindate"></label>
-     <label>Through<input type="date" name="enddate"></label>
-     <label>Home<input name="home" autocomplete="off"></label>
-     <label>Visitor<input name="visitor" autocomplete="off"></label>
-    </div>
+   <div class="report-basic-filters">
+    <div class="report-association-field"><span id="report-association-label">Association</span><div data-report-filter="association" role="group" aria-labelledby="report-association-label"></div></div>
+    <label id="report-taxyear-wrap">Tax year<input name="taxYear" id="report-taxyear" inputmode="numeric" maxlength="4" placeholder="All years"></label>
    </div>
-   <div class="mobile-actions wide"><button type="submit" id="run-mobile-report">Run report</button><button type="reset" class="secondary">Clear filters</button></div>
+   <button type="button" class="secondary report-more-filters" id="report-more-filters" aria-expanded="false" aria-controls="game-report-filters" hidden>More filters</button>
+   <div id="game-report-filters" class="report-advanced-filters" hidden>
+    <div data-report-filter="status"></div><div data-report-filter="sport"></div>
+    <div data-report-filter="assignor"></div><div data-report-filter="site"></div>
+    <div data-report-filter="level"></div><div data-report-filter="official"></div>
+    <div data-report-filter="eco"></div>
+    <label>From<input type="date" name="begindate"></label>
+    <label>Through<input type="date" name="enddate"></label>
+    <label>Home<input name="home" autocomplete="off"></label>
+    <label>Visitor<input name="visitor" autocomplete="off"></label>
+   </div>
+   <button type="submit" id="run-mobile-report">Run report</button>
+   <button type="button" id="clear-report-filters" class="secondary report-clear-filters">Clear filters</button>
   </form>
   <p id="mobile-report-message" class="mobile-message" role="status" aria-live="polite"></p>
   <div id="mobile-report-results" aria-live="polite"></div>`;
@@ -151,33 +276,42 @@ export function createReports(root){
  const message=root.querySelector('#mobile-report-message');
  const output=root.querySelector('#mobile-report-results');
  const runButton=root.querySelector('#run-mobile-report');
+ const moreFilters=root.querySelector('#report-more-filters');
+ const gameReportFilters=root.querySelector('#game-report-filters');
  for(const [value,title] of reportTypes)typeInput.add(new Option(title,value));
  let catalogLoaded=false,busy=false;
  let compareOfficialOptions=(a,b)=>a.localeCompare(b);
  const controls={};
  const create=(name,values,label)=>controls[name]=createMultiSelect(root.querySelector(`[data-report-filter="${name}"]`),{
-  name,label,values,allLabel:name==='status'?'All statuses':`All ${label.toLowerCase()}`,
+  name,label,values,showLabel:name!=='association',allLabel:name==='status'?'All statuses':`All ${label.toLowerCase()}`,
   sortValues:name==='official'||name==='eco'?(a,b)=>compareOfficialOptions(a,b):undefined
  });
  create('association',[],'Associations');
  for(const name of gameFilters)create(name,[],name==='eco'?'ECO':name==='status'?'Status':labelFor(name));
  controls.status.setOptions(['Pending','Completed','Paid','Cancelled']);
 
+ function setMoreFilters(open){
+  gameReportFilters.hidden=!open;
+  moreFilters.setAttribute('aria-expanded',String(open));
+ }
  function updateSections(){
-  const game=typeInput.value==='game';
-  root.querySelector('#game-report-filters').hidden=!game;
+  moreFilters.hidden=typeInput.value!=='game';
+  setMoreFilters(false);
   root.querySelector('#report-taxyear-wrap').hidden=typeInput.value==='accounts-receivable';
  }
- typeInput.addEventListener('change',updateSections);
- updateSections();
- form.addEventListener('reset',()=>setTimeout(()=>{
-  for(const control of Object.values(controls))control.clear();
+ moreFilters.onclick=()=>setMoreFilters(gameReportFilters.hidden);
+ typeInput.addEventListener('change',()=>{
   updateSections();
- },0));
-
- function renderReport(report){
   output.replaceChildren();
-  const type=typeInput.value;
+ });
+ root.querySelector('#clear-report-filters').onclick=()=>{
+  for(const input of form.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"])'))input.value='';
+  for(const control of Object.values(controls))control.clear();
+ };
+ updateSections();
+
+ function renderReport(type,report){
+  output.replaceChildren();
   const {rows,totals}=summarizeReport(type,report);
   if(!rows.length){
    const empty=document.createElement('p');empty.className='mobile-panel';empty.textContent='No report data matches the selected filters and period.';output.append(empty);return;
@@ -189,38 +323,7 @@ export function createReports(root){
    return String(field(a,'gameId','gameID','GameId','GameID')).localeCompare(String(field(b,'gameId','gameID','GameId','GameID')),undefined,{numeric:true});
   });
   else rows.sort((a,b)=>String(a.association??'').localeCompare(String(b.association??''))||String(a.taxYear??'').localeCompare(String(b.taxYear??''),undefined,{numeric:true}));
-  if(totals.length){
-   const summary=document.createElement('article');summary.className='mobile-record';
-   const heading=document.createElement('h3');heading.textContent=type==='game'?'Game report summary':'Grand totals';summary.append(heading);
-   const list=document.createElement('dl');
-   for(const [name,value] of totals){const term=document.createElement('dt');term.textContent=name;const detail=document.createElement('dd');detail.textContent=value;list.append(term,detail);}
-   summary.append(list);
-   if(type==='financial'){
-    const note=document.createElement('p');
-    note.textContent='Payroll deductions are recorded when payments are entered and are included in Total Expenses. Net Income Before Taxes subtracts all recorded expenses, including payroll deductions. Net Revenue on the Revenue Report subtracts assignor fees and payroll deductions from gross earnings.';
-    summary.append(note);
-   }
-   output.append(summary);
-  }
-  rows.forEach((row,index)=>{
-   const card=document.createElement('article');card.className='mobile-record';
-   const heading=document.createElement('h3');
-   heading.textContent=String(row?.association??row?.Association??row?.gameId??row?.GameId??`${reportTypes.find(item=>item[0]===type)?.[1]||'Report'} row ${index+1}`);
-   card.append(heading);
-   if(row&&typeof row==='object'){
-    const list=document.createElement('dl');
-    for(const [key,value] of Object.entries(row)){
-     if(!isVisibleReportField(type,key))continue;
-     const term=document.createElement('dt');term.textContent=labelFor(key);
-     const detail=document.createElement('dd');detail.textContent=reportFieldValue(type,key,value);
-     list.append(term,detail);
-    }
-    card.append(list);
-   }else{
-    const text=document.createElement('p');text.textContent=displayValue(row);card.append(text);
-   }
-   output.append(card);
-  });
+  renderReportTable(output,type,rows,totals);
  }
 
  async function load(){
@@ -275,11 +378,12 @@ export function createReports(root){
   try{params=makeParams();}catch(error){message.textContent=error.message;message.className='mobile-message mobile-error';return;}
   busy=true;runButton.disabled=true;message.className='mobile-message';message.textContent='Generating report…';output.replaceChildren();
   try{
-   const url=new URL(`/api/mobile/reports/${encodeURIComponent(typeInput.value)}`,config.apiBase);
+   const type=typeInput.value;
+   const url=new URL(`/api/mobile/reports/${encodeURIComponent(type)}`,config.apiBase);
    url.search=params.toString();
    const response=await apiRequest(url.href);
    if(response.status!==200)throw new Error(responseError(response));
-   renderReport(response.data);
+   if(type===typeInput.value)renderReport(type,response.data);
    message.textContent='';
   }catch(error){message.textContent=error.message||'Unable to generate report. Your filters are unchanged; retry when ready.';message.className='mobile-message mobile-error';}
   finally{busy=false;runButton.disabled=false;}

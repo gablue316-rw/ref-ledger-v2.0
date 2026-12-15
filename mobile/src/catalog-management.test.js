@@ -20,7 +20,7 @@ class Node {
 globalThis.document={body:new Node('body'),createElement:tag=>new Node(tag)};
 globalThis.FormData=class {constructor(form){this.entries=form.elements.filter(input=>input.tagName==='INPUT'&&!input.disabled).map(input=>[input.name,input.value]);} [Symbol.iterator](){return this.entries[Symbol.iterator]();}};
 
-const button=(node,text)=>node.walk().find(item=>item.tagName==='BUTTON'&&item.textContent===text);
+const button=(node,text)=>node.walk().find(item=>item.tagName==='BUTTON'&&(item.textContent===text||item.title===text));
 const form=()=>document.body.walk().find(node=>node.tagName==='FORM');
 const input=(node,key)=>node.elements.find(item=>item.name===key);
 const submit=async node=>node.onsubmit({preventDefault(){}});
@@ -160,4 +160,40 @@ test('read-only catalogs hide write actions and in-flight saves cannot repeat',a
  const pending=submit(editor);await submit(editor);
  assert.equal(writes,1);
  resolveSave();await pending;
+});
+
+test('association assignor table stages edits, additions and removals until association save',async()=>{
+ document.body.replaceChildren();
+ const record={id:'GOLLC',name:'Georgia Officials LLC',version:'v1',assignorContacts:[
+  {name:'Alex',phone:'555-0100',email:'alex@example.com'},
+  {name:'Jamie',phone:'',email:''}
+ ]};
+ let saved;
+ globalThis.confirm=()=>true;
+ const root=new Node('div');
+ const catalog=createCatalogManagement('association',root,async()=>{},async(_url,method='GET',data)=>{
+  if(method==='GET')return [record];
+  saved=data;
+ });
+ catalog.setCanWrite(true);await catalog.load();
+ button(root,'Edit').onclick();
+ const editor=form();
+ const editors=()=>editor.walk().filter(node=>node.className==='association-assignor-fields');
+ const action=(name,index=0)=>editor.walk().filter(node=>node.tagName==='BUTTON'&&node.title===name)[index];
+ action('Edit').onclick();
+ const fields=()=>editors()[0].walk().filter(node=>node.tagName==='INPUT');
+ fields()[1].value='555-0101';
+ button(editor,'Save assignor').onclick();
+ button(editor,'Add assignor').onclick();
+ fields()[0].value='Morgan';
+ button(editor,'Save assignor').onclick();
+ action('Delete',1).onclick();
+ assert.equal(saved,undefined);
+ assert.equal(record.assignorContacts[0].phone,'555-0100');
+ await submit(editor);
+ assert.deepEqual(saved.assignorContacts,[
+  {name:'Alex',phone:'555-0101',email:'alex@example.com'},
+  {name:'Morgan',phone:'',email:''}
+ ]);
+ assert.equal(saved.version,'v1');
 });

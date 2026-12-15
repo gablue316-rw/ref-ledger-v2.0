@@ -8,11 +8,12 @@ export function updateSelection(values,value,checked,selectAll=false){
  return [...next];
 }
 
-export function createMultiSelect(root,{name,label,values=[],selected=[],allLabel='All',sortValues}){
+export function createMultiSelect(root,{name,label,values=[],selected=[],allLabel='All',sortValues,showLabel=true}){
  const details=document.createElement('details');
  details.className='multi-select';
  const summary=document.createElement('summary');
- summary.textContent=`${label}: ${allLabel}`;
+ const prefix=showLabel?`${label}: `:'';
+ summary.textContent=prefix+allLabel;
  const options=document.createElement('div');
  options.className='multi-select-options';
  const hidden=document.createElement('div');
@@ -24,7 +25,7 @@ export function createMultiSelect(root,{name,label,values=[],selected=[],allLabe
 
  function sync(){
   const selectedChoices=[...selectedValues];
-  summary.textContent=`${label}: ${selectionSummary(selectedChoices,allLabel)}`;
+  summary.textContent=prefix+selectionSummary(selectedChoices,allLabel);
   hidden.replaceChildren(...selectedChoices.map(value=>{
    const input=document.createElement('input');
    input.type='hidden';input.name=name;input.value=value;

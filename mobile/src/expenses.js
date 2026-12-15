@@ -2,7 +2,9 @@ import {loadCatalog,bindExpenseAssociation,clearFilterCatalog} from './catalog.j
 import {apiRequest} from './auth.js';
 import {config} from './config.js';
 import {inputDate,responseError} from './game-data.js';
+import {money} from './data.js';
 import {expenseInput,expenseValue} from './expense-data.js';
+import {registryTable,registryActions,registryAction} from './registry-table.js';
 
 const $=id=>document.getElementById(id);
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
@@ -17,6 +19,16 @@ export function createExpenses(){
  let generation=0,canWrite=false,types=[],loading=false,dialog,clearing=false;
  const tell=text=>{$('expense-message').textContent=text;};
  function controls(){for(const node of $('expense-filters').elements)node.disabled=loading;$('refresh-expenses').disabled=loading;$('add-expense').disabled=loading||!canWrite;}
+ function showTotals(items){
+  let cents=0,mileage=0;
+  for(const {expense} of items??[]){
+   if(expense.Type==='Mileage')mileage+=money(expense.Mileage);
+   else cents+=Math.round(money(expense.Amount)*100);
+  }
+  $('expense-count').textContent=items?.length??'—';
+  $('expense-amount').textContent=items?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100):'—';
+  $('expense-miles').textContent=items?`${mileage.toLocaleString('en-US')} mi`:'—';
+ }
  async function load(success=''){
   const filters=new FormData($('expense-filters'));
   const current=++generation;loading=true;controls();tell('Loading expenses…');
@@ -33,19 +45,30 @@ export function createExpenses(){
    $('expense-filter-type').replaceChildren(new Option('All types',''),...types.map(t=>new Option(t,t)));
    $('expense-filter-type').value=selected;
    $('expense-list').replaceChildren();
+   showTotals(data.items);
    data.items.sort((a,b)=>expenseDateKey(b).localeCompare(expenseDateKey(a)));
-   for(const record of data.items){
-    const e=record.expense,card=el('article');card.className='game';
-    for(const [tag,text] of [['small',`${e.Type} · ${e.Association}`],['h2',e.Date],['strong',expenseValue(e)],['p',e.Description||'No description'],['p',`Tax year ${e.TaxYear}`],['small',e.ExpenseId]])card.append(el(tag,text));
-    const payroll=e.Source==='Payroll Deduction'||Boolean(e.PaymentRef);
-    if(payroll)card.append(el('strong','Payroll Deduction'));
-    const actions=el('div');actions.className='expense-actions';
-    const edit=el('button',canWrite&&!payroll?'Edit':'View');edit.type='button';edit.onclick=()=>editor(record);actions.append(edit);
-    if(canWrite&&!payroll){const remove=el('button','Delete');remove.type='button';remove.className='danger';remove.onclick=()=>removeExpense(record,remove);actions.append(remove);}
-    card.append(actions);$('expense-list').append(card);
+   if(data.items.length){
+    const {table,body}=registryTable('Expense registry',['Actions','Expense','Amount']);
+    for(const record of data.items){
+     const e=record.expense,row=el('tr'),entry=el('td');
+     entry.className='registry-entry';
+     const description=e.Description||'No description';
+     const payroll=e.Source==='Payroll Deduction'||Boolean(e.PaymentRef);
+     entry.append(el('h3',description),el('p',[e.Type,e.Association].filter(Boolean).join(' · ')),
+      el('p',[e.Date,e.TaxYear&&`Tax year ${e.TaxYear}`].filter(Boolean).join(' · ')),el('p',e.ExpenseId));
+     if(payroll)entry.append(el('strong','Payroll Deduction'));
+     const {cell,actions}=registryActions();
+     const writable=canWrite&&!payroll;
+     actions.append(registryAction(writable?'Edit':'View',description,()=>editor(record)));
+     if(writable)actions.append(registryAction('Delete',description,button=>removeExpense(record,button)));
+     const value=el('td',expenseValue(e));
+     value.className='registry-money';
+     row.append(cell,entry,value);body.append(row);
+    }
+    $('expense-list').append(table);
    }
-   tell([success,`${data.items.length} expense${data.items.length===1?'':'s'} found.`].filter(Boolean).join(' '));
-  }catch(error){if(current===generation){$('expense-list').replaceChildren();tell(error.message);}}
+   tell(success||(data.items.length?'':'No expenses match these filters.'));
+  }catch(error){if(current===generation){$('expense-list').replaceChildren();showTotals();tell(error.message);}}
   finally{if(current===generation){loading=false;controls();}}
  }
  async function removeExpense(record,button){
@@ -106,5 +129,5 @@ export function createExpenses(){
  $('expense-filters').onsubmit=e=>{e.preventDefault();load();};
  $('expense-filters').onreset=()=>{if(!clearing)queueMicrotask(()=>load());};
  $('refresh-expenses').onclick=()=>load();$('add-expense').onclick=()=>editor();
- return {load,clear(){++generation;loading=false;canWrite=false;types=[];if(dialog){dialog.close();dialog.remove();dialog=null;}$('expense-list').replaceChildren();clearFilterCatalog($('expense-filters'),['association']);clearing=true;$('expense-filters').reset();clearing=false;tell('');controls();}};
+ return {load,clear(){++generation;loading=false;canWrite=false;types=[];if(dialog){dialog.close();dialog.remove();dialog=null;}$('expense-list').replaceChildren();showTotals();clearFilterCatalog($('expense-filters'),['association']);clearing=true;$('expense-filters').reset();clearing=false;tell('');controls();}};
 }
