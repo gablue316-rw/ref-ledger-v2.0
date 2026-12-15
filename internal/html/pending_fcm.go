@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+	"golang.org/x/oauth2/google"
+	"ref-ledger-v2/internal/database"
+)
+
+var pushAvailable atomic.Bool
+
+type pushDevice struct {
+	ID       string `bson:"_id"`
+	Tenant   string `bson:"tenantId"`
+	Username string `bson:"username"`
+	Binding  string `bson:"binding"`
+	Token    string `bson:"token"`
+}
+
+func pendingDevice(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	tenant, err := getTenantId(r)
+	username, _ := r.Context().Value(authenticatedUsernameKey{}).(string)
+	if err != nil || tenant == "" || tenant == "na" || username == "" {
+		http.Error(w, "Account required", 403)
+		return
+	}
+	var input struct {
+		Binding string `json:"binding"`
+		Token   string `json:"token"`
+		Remove  bool   `json:"remove"`
+	}
+	if !mobileDecode(w, r, &input) {
+		return
+	}
+	if _, err := uuid.Parse(input.Binding); err != nil || len(input.Binding) != 36 {
+		http.Error(w, "Invalid device", 400)
+		return
+	}
+	owner := bson.M{"tenantId": tenant, "username": username, "binding": input.Binding}
+	devices := database.Client.Database(database.GetMongoDbName()).Collection("pendingDevices")
+	if input.Remove {
+		_, err = devices.DeleteMany(r.Context(), owner)
+	} else {
+		if len(input.Token) < 16 || len(input.Token) > 4096 || strings.ContainsAny(input.Token, " \t\r\n") {
+			http.Error(w, "Invalid token", 400)
+			return
+		}
+		// A token belongs to one account at a time. A binding changes on explicit sign-out.
+		id := fmt.Sprintf("%x", sha256.Sum256([]byte(input.Token)))
+		fields := bson.M{"tenantId": tenant, "username": username, "binding": input.Binding, "token": input.Token, "updatedAt": time.Now()}
+		_, err = devices.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": fields}, options.Update().SetUpsert(true))
+		if err == nil {
+			owner["_id"] = bson.M{"$ne": id}
+			_, err = devices.DeleteMany(r.Context(), owner)
+		}
+	}
+	if err != nil {
+		http.Error(w, "Device update failed", 503)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type pushResult int
+
+const (
+	pushRetry pushResult = iota
+	pushAccepted
+	pushUnregistered
+)
+
+type pushSender func(context.Context, pushDevice, string, string) pushResult
+
+func fcmSender(client *http.Client, project string) pushSender {
+	endpoint := "https://fcm.googleapis.com/v1/projects/" + url.PathEscape(project) + "/messages:send"
+	return func(ctx context.Context, d pushDevice, day, body string) pushResult {
+		if len(body) > 3000 {
+			body = strings.ToValidUTF8(body[:3000], "") + "… Open Ref Ledger for all games."
+		}
+		message := bson.M{"token": d.Token, "data": bson.M{"day": day, "binding": d.Binding, "body": body},
+			"android": bson.M{"priority": "high", "ttl": "3600s", "collapse_key": "pending_games"}}
+		payload, err := json.Marshal(bson.M{"message": message})
+		if err != nil {
+			return pushRetry
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+		if err != nil {
+			return pushRetry
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			return pushRetry
+		}
+		defer resp.Body.Close()
+		var result struct {
+			Name  string
+			Error struct{ Details []struct{ ErrorCode string } }
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&result) != nil {
+			return pushRetry
+		}
+		if resp.StatusCode == 200 && result.Name != "" {
+			return pushAccepted
+		}
+		for _, detail := range result.Error.Details {
+			if detail.ErrorCode == "UNREGISTERED" {
+				return pushUnregistered
+			}
+		}
+		return pushRetry
+	}
+}
+
+func runPendingPush(ctx context.Context) {
+	if os.Getenv("REF_LEDGER_PENDING_FCM") != "true" {
+		return
+	}
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		return
+	}
+	raw, err := os.ReadFile(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	var account struct {
+		Project string `json:"project_id"`
+	}
+	if err != nil || json.Unmarshal(raw, &account) != nil || account.Project == "" {
+		log.Print("Pending push requires a Firebase service account file")
+		return
+	}
+	cfg, err := google.JWTConfigFromJSON(raw, "https://www.googleapis.com/auth/firebase.messaging")
+	if err != nil || cfg.Email == "" || len(cfg.PrivateKey) == 0 {
+		log.Print("Invalid Firebase service account")
+		return
+	}
+	cfg.TokenURL = "https://oauth2.googleapis.com/token"
+	client := cfg.Client(ctx)
+	client.Timeout = 15 * time.Second
+	send := fcmSender(client, account.Project)
+	db := database.Client.Database(database.GetMongoDbName())
+	pushAvailable.Store(true)
+	defer pushAvailable.Store(false)
+	runMorning(ctx, loc, func(now time.Time) error { return pushPass(ctx, db, now, send) })
+}
+
+func pushPass(ctx context.Context, db *mongo.Database, now time.Time, send pushSender) error {
+	day := now.Format("2006-01-02")
+	devices := db.Collection("pendingDevices")
+	due := bson.M{"sentDay": bson.M{"$ne": day}, "$or": bson.A{bson.M{"lease": bson.M{"$exists": false}}, bson.M{"lease": bson.M{"$lte": now}}}}
+	cur, err := devices.Find(ctx, due)
+	if err != nil {
+		return err
+	}
+	defer cur.Close(ctx)
+	for cur.Next(ctx) {
+		var device pushDevice
+		if err := cur.Decode(&device); err != nil {
+			return err
+		}
+		if device.Tenant == "" || device.Username == "" || device.Binding == "" || device.Token == "" {
+			continue
+		}
+		filter := bson.M{"tenantId": device.Tenant, "username": device.Username, "pendingNotifications.enabled": true, "pendingNotifications.method": bson.M{"$in": bson.A{"android", "both"}}}
+		err := db.Collection("users").FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+		if err == mongo.ErrNoDocuments {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		at := morning(now)
+		games, err := pendingGames(ctx, db, device.Tenant, at, at.Add(48*time.Hour))
+		if err != nil {
+			return err
+		}
+		release, err := beginMaintenanceWrite(db)
+		if err != nil {
+			return err
+		}
+		claim := bson.M{"_id": device.ID, "binding": device.Binding, "tenantId": device.Tenant, "username": device.Username}
+		for k, v := range due {
+			claim[k] = v
+		}
+		err = deliverPush(ctx, devices, claim, device, day, digest(games, at), send)
+		release()
+		if err != nil {
+			log.Print("Pending push not confirmed")
+		}
+	}
+	return cur.Err()
+}
+
+func deliverPush(ctx context.Context, devices *mongo.Collection, claim bson.M, d pushDevice, day, body string, send pushSender) error {
+	lease := time.Now().Add(2 * time.Minute)
+	res, err := devices.UpdateOne(ctx, claim, bson.M{"$set": bson.M{"lease": lease}})
+	if err != nil || res.MatchedCount != 1 {
+		return err
+	}
+	key := bson.M{"_id": d.ID, "binding": d.Binding, "lease": lease}
+	if body != "" {
+		switch send(ctx, d, day, body) {
+		case pushRetry:
+			return fmt.Errorf("unconfirmed push")
+		case pushUnregistered:
+			_, err = devices.DeleteOne(ctx, key)
+			return err
+		}
+	}
+	_, err = devices.UpdateOne(ctx, key, bson.M{"$set": bson.M{"sentDay": day}, "$unset": bson.M{"lease": ""}})
+	return err
+}

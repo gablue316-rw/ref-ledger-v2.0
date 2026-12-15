@@ -8491,6 +8491,7 @@ func main() {
 	mux.HandleFunc("/api/environment", GetEnvironmentHandler)
 	mux.HandleFunc("/api/about", AboutHandler)
 	mux.HandleFunc("/settings", authRequired(SettingsPage))
+	mux.HandleFunc("/api/settings/notifications", authRequired(notificationSettings))
 	mux.HandleFunc("/api/settings/export-records", authRequired(ExportRecordsHandler))
 	mux.HandleFunc("/api/settings/delete-records", authRequired(readOnlyForbidden(DeleteRecordsHandler)))
 
@@ -8709,6 +8710,8 @@ func main() {
 	mux.HandleFunc("/api/mobile/reports/{type}", mobileAccountHandler(mobileReadOnly(MobileReports)))
 	mux.HandleFunc("/api/mobile/payments", mobileAccountHandler(MobilePayments))
 	mux.HandleFunc("/api/mobile/expense-types", mobileAccountHandler(mobileReadOnly(GetExpenseTypes)))
+	mux.HandleFunc("/api/mobile/settings/notifications", mobileAccountHandler(notificationSettings))
+	mux.HandleFunc("/api/mobile/settings/device", mobileAccountHandler(pendingDevice))
 	mux.HandleFunc("/api/mobile/settings/sports", mobileAccountHandler(mobileReadOnly(GetSportsHandler)))
 	mux.HandleFunc("/api/mobile/settings/supported-sports", mobileAccountHandler(MobileSupportedSports))
 	mux.HandleFunc("/api/mobile/settings/levels", mobileAccountHandler(LevelsHandler))
@@ -8858,6 +8861,8 @@ func main() {
 	defer stop()
 	go database.RunLogCommandWorker(shutdownContext)
 	go runAnnouncementCommandWorker(shutdownContext)
+	go runPendingMail(shutdownContext)
+	go runPendingPush(shutdownContext)
 	select {
 	case err := <-serverErrors:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {

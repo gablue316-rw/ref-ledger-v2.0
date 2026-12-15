@@ -9,11 +9,13 @@ require (
 	github.com/resend/resend-go/v4 v4.8.1
 	go.mongodb.org/mongo-driver v1.17.9
 	golang.org/x/crypto v0.45.0
+	golang.org/x/oauth2 v0.33.0
 	gopkg.in/go-jose/go-jose.v2 v2.6.3
 	gopkg.in/gomail.v2 v2.0.0-20160411212932-81ebce5c23df
 )
 
 require (
+	cloud.google.com/go/compute/metadata v0.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/klauspost/compress v1.17.6 // indirect

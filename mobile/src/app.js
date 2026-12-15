@@ -1,3 +1,4 @@
+import {clearReminders,registerReminders} from './pending-reminders.js';
 import {App} from '@capacitor/app';
 import {bindAskRefLedger} from './ask-ref-ledger.js';
 import {loadCatalog,bindGameFilters} from './catalog.js';
@@ -589,6 +590,7 @@ async function load(created = []){
   if(current!==generation)return;
   canWrite=access.status===200&&access.data?.canWrite===true;
   if(access.status===200){
+   registerReminders();
    // Setting the default preserves a reply address the user has edited.
    contactEmail.defaultValue=access.data?.contactEmail??'';
   }
@@ -639,6 +641,7 @@ async function openAuth(signup, forceCredentials=false) {
 
  try {
   if (forceCredentials) {
+   await clearReminders(true);
    clearDashboard();
    $('filters').reset();
    await logout();
@@ -693,6 +696,7 @@ $('logout').onclick=async()=>{
  clearDashboard();
  message('Signing out…');
  try {
+  await clearReminders(true);
   const revoked=await logout();
   message(revoked ? 'Signed out.' : 'Signed out on this device. Server revocation could not be confirmed.');
  } catch {
@@ -719,10 +723,12 @@ async function restoreNativeSession(){
   const showSignIn = url => {
    if(url!=='refledger://sign-in'&&url!=='refledger://sign-in/')return;
    freshSignInRequired=true;
+   clearReminders();
    clearDashboard();
    message('Sign in with your current password.');
    updateControls();
   };
+  await App.addListener('resume',()=>{if(!$('navigation').hidden&&!authBusy&&!busy)registerReminders();});
   await App.addListener('appUrlOpen',event=>showSignIn(event.url));
   const launch=await App.getLaunchUrl();
   showSignIn(launch?.url);
