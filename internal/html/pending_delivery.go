@@ -23,7 +23,7 @@ func morning(now time.Time) time.Time {
 }
 
 func pendingGames(ctx context.Context, db *mongo.Database, tenant string, start, end time.Time) ([]model.GameDoc, error) {
-	filter := bson.M{"tenantId": tenant, "status": "Pending", "gameDateTime": bson.M{"$gte": start, "$lt": end}}
+	filter := bson.M{"pendingAlertAt": bson.M{"$not": bson.M{"$gt": start, "$lt": start.AddDate(0, 0, 1)}}, "tenantId": tenant, "status": "Pending", "gameDateTime": bson.M{"$gte": start, "$lt": end}}
 	fields := bson.M{"gameDateTime": 1, "sport": 1, "site": 1, "field": 1, "level": 1}
 	cur, err := db.Collection("games").Find(ctx, filter, options.Find().SetProjection(fields).SetSort(bson.D{{Key: "gameDateTime", Value: 1}, {Key: "gameId", Value: 1}}))
 	if err != nil {
@@ -67,10 +67,14 @@ func runPendingMail(ctx context.Context) {
 	}
 	send := func(ctx context.Context, to, body, id string) bool {
 		msg := &resend.SendEmailRequest{From: from, To: []string{to}, Subject: "Ref Ledger | Pending games in the next 48 hours", Text: body}
+		if strings.HasPrefix(id, "alert/") {
+			msg.Subject = "Ref Ledger | Pending game update"
+		}
 		resp, err := client.Emails.SendWithOptions(ctx, msg, &resend.SendEmailOptions{IdempotencyKey: id})
 		return err == nil && resp != nil && resp.Id != ""
 	}
 	db := database.Client.Database(database.GetMongoDbName())
+	go runGameAlerts(ctx, db, loc, "email", send, nil)
 	runMorning(ctx, loc, func(now time.Time) error { return mailPass(ctx, db, now, send) })
 }
 func runMorning(ctx context.Context, loc *time.Location, pass func(time.Time) error) {

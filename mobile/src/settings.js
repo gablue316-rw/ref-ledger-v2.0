@@ -22,7 +22,7 @@ export function createSettings(root){
   </section>
   <section class="settings-sports" aria-labelledby="notification-heading">
    <h3 id="notification-heading">Pending Game Notifications</h3>
-   <p>At 7 AM Eastern, get a summary of pending games in the next 48 hours. Choose Android or Both and save to register this phone for push notifications.</p>
+   <p>At 7 AM Eastern, get a summary of pending games in the next 48 hours. After 7 AM, you’ll also get an alert for each pending game added or moved into that same window. Choose Android or Both and save to register this phone for push notifications.</p>
    <div class="pending-notifications"></div>
   </section>
   <section class="settings-levels" aria-labelledby="mobile-levels-heading">

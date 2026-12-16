@@ -90,16 +90,22 @@ const (
 	pushUnregistered
 )
 
-type pushSender func(context.Context, pushDevice, string, string) pushResult
+type pushSender func(context.Context, pushDevice, string, string, string) pushResult
 
 func fcmSender(client *http.Client, project string) pushSender {
 	endpoint := "https://fcm.googleapis.com/v1/projects/" + url.PathEscape(project) + "/messages:send"
-	return func(ctx context.Context, d pushDevice, day, body string) pushResult {
+	return func(ctx context.Context, d pushDevice, day, body, event string) pushResult {
 		if len(body) > 3000 {
 			body = strings.ToValidUTF8(body[:3000], "") + "… Open Ref Ledger for all games."
 		}
-		message := bson.M{"token": d.Token, "data": bson.M{"day": day, "binding": d.Binding, "body": body},
-			"android": bson.M{"priority": "high", "ttl": "3600s", "collapse_key": "pending_games"}}
+		data := bson.M{"day": day, "binding": d.Binding, "body": body}
+		android := bson.M{"priority": "high", "ttl": "3600s"}
+		if event == "" {
+			android["collapse_key"] = "pending_games"
+		} else {
+			data["event"] = event
+		}
+		message := bson.M{"token": d.Token, "data": data, "android": android}
 		payload, err := json.Marshal(bson.M{"message": message})
 		if err != nil {
 			return pushRetry
@@ -159,6 +165,7 @@ func runPendingPush(ctx context.Context) {
 	client.Timeout = 15 * time.Second
 	send := fcmSender(client, account.Project)
 	db := database.Client.Database(database.GetMongoDbName())
+	go runGameAlerts(ctx, db, loc, "android", nil, send)
 	pushAvailable.Store(true)
 	defer pushAvailable.Store(false)
 	runMorning(ctx, loc, func(now time.Time) error { return pushPass(ctx, db, now, send) })
@@ -219,7 +226,7 @@ func deliverPush(ctx context.Context, devices *mongo.Collection, claim bson.M, d
 	}
 	key := bson.M{"_id": d.ID, "binding": d.Binding, "lease": lease}
 	if body != "" {
-		switch send(ctx, d, day, body) {
+		switch send(ctx, d, day, body, "") {
 		case pushRetry:
 			return fmt.Errorf("unconfirmed push")
 		case pushUnregistered:
