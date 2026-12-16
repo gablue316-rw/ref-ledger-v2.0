@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log"
@@ -20,6 +23,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"golang.org/x/oauth2/google"
+	"golang.org/x/oauth2/jwt"
 	"ref-ledger-v2/internal/database"
 )
 
@@ -139,6 +143,53 @@ func fcmSender(client *http.Client, project string) pushSender {
 	}
 }
 
+// Prefer the hosted secret. Never silently switch Firebase projects when
+// an explicitly supplied secret is malformed. Keep errors free of key material.
+func firebaseCredentials() (*jwt.Config, string, error) {
+	source := "FIREBASE_SERVICE_ACCOUNT_JSON"
+	raw := []byte(strings.TrimSpace(os.Getenv(source)))
+	if len(raw) == 0 {
+		source = "GOOGLE_APPLICATION_CREDENTIALS"
+		path := strings.TrimSpace(os.Getenv(source))
+		if path == "" {
+			return nil, "", fmt.Errorf("set FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS")
+		}
+		var err error
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil, "", fmt.Errorf("cannot read file specified by %s", source)
+		}
+	}
+	var account struct {
+		Project string `json:"project_id"`
+	}
+	if json.Unmarshal(raw, &account) != nil || strings.TrimSpace(account.Project) == "" {
+		return nil, "", fmt.Errorf("invalid JSON or missing project_id in %s", source)
+	}
+	cfg, err := google.JWTConfigFromJSON(raw, "https://www.googleapis.com/auth/firebase.messaging")
+	if err != nil || strings.TrimSpace(cfg.Email) == "" {
+		return nil, "", fmt.Errorf("expected service account with client_email in %s", source)
+	}
+	if !validFirebaseKey(cfg.PrivateKey) {
+		return nil, "", fmt.Errorf("invalid service account private_key in %s", source)
+	}
+	cfg.TokenURL = "https://oauth2.googleapis.com/token"
+	return cfg, account.Project, nil
+}
+
+// The OAuth client otherwise defers parsing until the first delivery.
+func validFirebaseKey(raw []byte) bool {
+	if block, _ := pem.Decode(raw); block != nil {
+		raw = block.Bytes
+	}
+	if key, err := x509.ParsePKCS8PrivateKey(raw); err == nil {
+		_, ok := key.(*rsa.PrivateKey)
+		return ok
+	}
+	_, err := x509.ParsePKCS1PrivateKey(raw)
+	return err == nil
+}
+
 func runPendingPush(ctx context.Context) {
 	if os.Getenv("REF_LEDGER_PENDING_FCM") != "true" {
 		return
@@ -147,23 +198,14 @@ func runPendingPush(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	raw, err := os.ReadFile(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
-	var account struct {
-		Project string `json:"project_id"`
-	}
-	if err != nil || json.Unmarshal(raw, &account) != nil || account.Project == "" {
-		log.Print("Pending push requires a Firebase service account file")
+	cfg, project, err := firebaseCredentials()
+	if err != nil {
+		log.Printf("Pending push disabled: %v", err)
 		return
 	}
-	cfg, err := google.JWTConfigFromJSON(raw, "https://www.googleapis.com/auth/firebase.messaging")
-	if err != nil || cfg.Email == "" || len(cfg.PrivateKey) == 0 {
-		log.Print("Invalid Firebase service account")
-		return
-	}
-	cfg.TokenURL = "https://oauth2.googleapis.com/token"
 	client := cfg.Client(ctx)
 	client.Timeout = 15 * time.Second
-	send := fcmSender(client, account.Project)
+	send := fcmSender(client, project)
 	db := database.Client.Database(database.GetMongoDbName())
 	go runGameAlerts(ctx, db, loc, "android", nil, send)
 	pushAvailable.Store(true)
