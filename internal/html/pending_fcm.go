@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -143,16 +144,52 @@ func fcmSender(client *http.Client, project string) pushSender {
 	}
 }
 
+const firebasePartPrefix = "FIREBASE_SA_B64_"
+
+// Back4App limits each name plus value to 1023 characters. The helper
+// splits one unpadded base64url string into four sequential parts.
+func firebaseParts() ([]byte, error) {
+	var parts [4]string
+	configured := false
+	for i := range parts {
+		parts[i] = strings.TrimSpace(os.Getenv(fmt.Sprintf("%s%d", firebasePartPrefix, i+1)))
+		configured = configured || parts[i] != ""
+	}
+	if !configured {
+		return nil, nil
+	}
+	for i, part := range parts {
+		if part == "" {
+			return nil, fmt.Errorf("missing %s%d", firebasePartPrefix, i+1)
+		}
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(strings.Join(parts[:], ""))
+	if err != nil {
+		return nil, fmt.Errorf("invalid encoding in FIREBASE_SA_B64_1 through 4")
+	}
+	return raw, nil
+}
+
 // Prefer the hosted secret. Never silently switch Firebase projects when
 // an explicitly supplied secret is malformed. Keep errors free of key material.
 func firebaseCredentials() (*jwt.Config, string, error) {
 	source := "FIREBASE_SERVICE_ACCOUNT_JSON"
 	raw := []byte(strings.TrimSpace(os.Getenv(source)))
-	if len(raw) == 0 {
+	parts, err := firebaseParts()
+	if err != nil {
+		return nil, "", err
+	}
+	if parts != nil {
+		if len(raw) > 0 {
+			return nil, "", fmt.Errorf("remove FIREBASE_SERVICE_ACCOUNT_JSON when using FIREBASE_SA_B64_1 through 4")
+		}
+		source = "FIREBASE_SA_B64_1 through 4"
+		raw = parts
+	} else if len(raw) == 0 {
 		source = "GOOGLE_APPLICATION_CREDENTIALS"
 		path := strings.TrimSpace(os.Getenv(source))
 		if path == "" {
-			return nil, "", fmt.Errorf("set FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS")
+			return nil, "", fmt.Errorf("set FIREBASE_SERVICE_ACCOUNT_JSON, FIREBASE_SA_B64_1 through 4, or GOOGLE_APPLICATION_CREDENTIALS")
 		}
 		var err error
 		raw, err = os.ReadFile(path)
