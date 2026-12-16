@@ -153,7 +153,7 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
  }
  function openForm(record,prefill={},onSaved){
   if(busy||dialog||!canWrite)return;
-  dialog=element('dialog');dialog.className='catalog-editor';
+  dialog=element('dialog');dialog.className=`catalog-editor compact-editor ${type}-editor`;
   const editor=dialog,current=generation;
   const form=element('form');form.append(element('h2',`${record?'Edit':'Add'} ${definition.title.toLowerCase()}`));
   for(const [key,labelText,required] of definition.fields){
@@ -177,8 +177,11 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
    const group=element('fieldset');group.className='association-assignors';
    const toolbar=element('div');toolbar.className='association-assignor-toolbar';
    const add=element('button','Add assignor');add.type='button';
-   const list=element('div'), fields=element('div');
-   fields.className='association-assignor-fields';fields.hidden=true;
+   const list=element('div'), fields=element('dialog');
+   fields.className='association-assignor-fields';
+   fields.addEventListener('cancel',event=>{
+    event.preventDefault();event.stopPropagation();finishAssignor();
+   });
    const {table,body}=registryTable('Assignors',['Actions','Assignor']);
 
    function renderAssignors(){
@@ -201,12 +204,12 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
 
    function finishAssignor(){
     editingAssignor=false;save.disabled=false;add.disabled=false;
-    fields.hidden=true;fields.replaceChildren();renderAssignors();add.focus();
+    fields.close();fields.replaceChildren();renderAssignors();add.focus();
    }
 
    function editAssignor(index){
     const existing=assignorContacts[index];
-    editingAssignor=true;save.disabled=true;add.disabled=true;fields.hidden=false;renderAssignors();
+    editingAssignor=true;save.disabled=true;add.disabled=true;renderAssignors();
     fields.replaceChildren(element('h3',existing?'Edit assignor':'Add assignor'));
     const inputs={};
     for(const [key,labelText,inputType,maxLength] of [['name','Assignor name','text',100],['phone','Phone (optional)','tel',50],['email','Email (optional)','email',254]]){
@@ -225,7 +228,7 @@ export function createCatalogManagement(type,root,onChanged,send=request,loadAss
      finishAssignor();
     };
     const actions=element('div');actions.className='catalog-actions';actions.append(discard,keep);
-    fields.append(actions);inputs.name.focus();
+    fields.append(actions);fields.showModal();inputs.name.focus();
    }
 
    add.onclick=()=>editAssignor(assignorContacts.length);

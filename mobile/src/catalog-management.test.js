@@ -8,8 +8,8 @@ class Node {
  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
  setAttribute(){}
  addEventListener(){}
- showModal(){}
- close(){}
+ showModal(){this.open=true;}
+ close(){this.open=false;}
  focus(){}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);}
  reportValidity(){return true;}
@@ -182,6 +182,13 @@ test('association assignor table stages edits, additions and removals until asso
  const action=(name,index=0)=>editor.walk().filter(node=>node.tagName==='BUTTON'&&node.title===name)[index];
  action('Edit').onclick();
  const fields=()=>editors()[0].walk().filter(node=>node.tagName==='INPUT');
+ assert.equal(editors()[0].tagName,'DIALOG');
+ assert.equal(editors()[0].open,true);
+ fields()[1].value='discard';
+ button(editor,'Cancel assignor').onclick();
+ assert.equal(editors()[0].open,false);
+ action('Edit').onclick();
+ assert.equal(fields()[1].value,'555-0100');
  fields()[1].value='555-0101';
  button(editor,'Save assignor').onclick();
  button(editor,'Add assignor').onclick();

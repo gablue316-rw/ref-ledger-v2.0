@@ -80,7 +80,7 @@ export function createExpenses(){
  async function editor(record){
   if(dialog)return;
   const current=generation;
-  dialog=el('dialog');const modal=dialog;modal.className='game-editor';
+  dialog=el('dialog');const modal=dialog;modal.className='compact-editor expense-editor';
   modal.append(el('h2',record?'Expense details':'Add expense'));
   const note=el('p',record?'Loading expense…':'');note.setAttribute('role','status');modal.append(note);
   const close=el('button','Close');close.type='button';close.className='secondary';modal.append(close);
@@ -97,7 +97,7 @@ export function createExpenses(){
    const payroll=e?.Source==='Payroll Deduction'||Boolean(e?.PaymentRef);
    const writable=snapshot?snapshot.canWrite&&!payroll:canWrite;
    const form=el('form'),inputs={};
-   for(const [key,label,type] of [['date','Date','date'],['type','Type','select'],['value','Amount ($)','number'],['association','Association','select'],['taxYear','Tax year','number'],['description','Description','textarea']]){
+   for(const [key,label,type] of [['date','Date','date'],['taxYear','Tax year','number'],['type','Type','select'],['value','Amount ($)','number'],['association','Association','select'],['description','Description','textarea']]){
     const field=el('label',label);const input=el(type==='select'?'select':type==='textarea'?'textarea':'input');input.name=key;
     if(key==='association'){input.required=true;bindExpenseAssociation(input,catalog,values.association,Boolean(record));}
     else if(type==='select'){for(const t of new Set([...types,...(e?[e.Type]:[])]))input.append(new Option(t,t));}
@@ -106,15 +106,19 @@ export function createExpenses(){
     input.required=['date','type','value','association','taxYear'].includes(key);
     if(type==='number'){input.min=key==='taxYear'?'2000':'0';input.step=key==='value'?'0.01':'1';if(key==='taxYear')input.max='2100';}
     if(type==='date'){input.min='2000-01-01';input.max='2100-12-31';}
-    if(type==='textarea'){input.maxLength=4000;input.rows=4;field.className='wide';}
+    if(type==='textarea'){input.maxLength=4000;input.rows=2;input.placeholder="Optional";field.className='wide';}
     input.disabled=!writable;field.append(input);form.append(field);inputs[key]=input;
    }
    const valueLabel=inputs.value.parentElement;
    function valueMode(){valueLabel.firstChild.textContent=inputs.type.value==='Mileage'?'Whole miles':'Amount ($)';inputs.value.step=inputs.type.value==='Mileage'?'1':'0.01';}
    inputs.type.onchange=valueMode;valueMode();
-   const hint=el('p','Mileage records store miles; other types store dollars.');hint.className='wide';form.append(hint);
-   const save=el('button',record?'Save changes':'Add expense');save.type='submit';save.disabled=!writable;form.append(save);
-   modal.insertBefore(form,close);note.textContent=writable?'':payroll?'Payroll deductions must be changed through their payment.':'This account has read-only access.';
+   const actions=el('div');actions.className='catalog-actions';
+   actions.append(close);
+   if(writable){
+    const save=el('button',record?'Save changes':'Add expense');save.type='submit';actions.append(save);
+   }
+   form.append(actions);modal.append(form);
+   note.textContent=writable?'':payroll?'Payroll deductions must be changed through their payment.':'This account has read-only access.';
    form.onsubmit=async event=>{
     event.preventDefault();if(working||!writable||!form.reportValidity())return;
     const expense=Object.fromEntries(new FormData(form));
