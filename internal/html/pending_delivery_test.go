@@ -112,7 +112,7 @@ func TestPendingMongo(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	pushCalls := 0
-	push := func(_ context.Context, d pushDevice, day, body string) pushResult {
+	push := func(_ context.Context, d pushDevice, day, body, event string) pushResult {
 		pushCalls++
 		if d.Token != "rotated-test-registration" || d.Binding != binding || !strings.Contains(body, "Gym") || strings.Contains(body, "Other") || strings.Contains(body, "Paid") {
 			t.Error(body)
@@ -143,8 +143,78 @@ func TestPendingMongo(t *testing.T) {
 	if calls != 1 {
 		t.Fatal(calls)
 	}
+	// A late game bypasses daily suppression and has independent retries.
+	t.Setenv("REF_LEDGER_PENDING_EMAIL", "true")
+	t.Setenv("REF_LEDGER_PENDING_FCM", "true")
+	now := at.Add(8 * time.Hour)
+	game := model.GameDoc{GameId: 42, Association: "A", TenantId: "tenant1", AlertAt: now, Status: "Pending", Site: "Arena", GameDateTime: at.Add(30 * time.Hour)}
+	if _, err = db.Collection("games").InsertOne(ctx, game); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"Gym", "Arena"} {
+		start := at.AddDate(0, 0, i)
+		rows, err := pendingGames(ctx, db, "tenant1", start, start.Add(48*time.Hour))
+		if err != nil || len(rows) != 1 || rows[0].Site != want {
+			t.Fatal(rows, err)
+		}
+	}
+	enqueue := func(moved bool) {
+		if err := database.QueueGameAlerts(ctx, db, game, moved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enqueue(false)
+	var keys, events []string
+	alertMail := func(_ context.Context, to, body, key string) bool {
+		if to != "ref@example.org" || !strings.Contains(body, "added") || !strings.Contains(body, "Arena") || strings.Contains(body, "Gym") {
+			t.Error(to, body)
+		}
+		keys = append(keys, key)
+		return len(keys) > 1
+	}
+	alertPush := func(_ context.Context, d pushDevice, day, body, event string) pushResult {
+		if event == "" || d.Binding != binding || !strings.Contains(body, "Arena") || strings.Contains(body, "Gym") {
+			t.Error(d.Binding, body)
+		}
+		if len(events) == 1 && !strings.Contains(body, "rescheduled") {
+			t.Error(body)
+		}
+		events = append(events, event)
+		return pushAccepted
+	}
+	scan := func() {
+		for _, channel := range []string{"email", "android"} {
+			if err := gameAlertPass(ctx, db, now, channel, alertMail, alertPush); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	scan()
+	scan()
+	if len(keys) != 1 || len(events) != 1 {
+		t.Fatal(keys, events)
+	}
+	now = now.Add(3 * time.Minute)
+	scan()
+	if len(keys) != 2 || keys[0] != keys[1] || len(events) != 1 {
+		t.Fatal(keys, events)
+	}
+	if pendingRequest("POST", `{"enabled":true,"method":"android"}`).Code != 200 {
+		t.Fatal("android only")
+	}
+	enqueue(true)
+	scan()
+	if len(events) != 2 || events[0] == events[1] || len(keys) != 2 {
+		t.Fatal(events, keys)
+	}
+	enqueue(true)
 	if w := pendingRequest("POST", `{"enabled":false,"method":"android"}`); w.Code != 200 {
 		t.Fatal(w.Body)
+	}
+	scan()
+	enqueue(false)
+	if n, err := db.Collection(database.GameAlerts).CountDocuments(ctx, bson.M{}); err != nil || n != 0 || len(events) != 2 || len(keys) != 2 {
+		t.Fatal(n, err, events, keys)
 	}
 	if _, err := devices.UpdateMany(ctx, bson.M{}, bson.M{"$unset": bson.M{"sentDay": ""}}); err != nil {
 		t.Fatal(err)
@@ -158,7 +228,7 @@ func TestPendingMongo(t *testing.T) {
 	if _, err := db.Collection("games").UpdateOne(ctx, bson.M{"site": "Gym"}, bson.M{"$set": bson.M{"site": "New field"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := pushPass(ctx, db, at, func(_ context.Context, d pushDevice, day, body string) pushResult {
+	if err := pushPass(ctx, db, at, func(_ context.Context, d pushDevice, day, body, event string) pushResult {
 		if !strings.Contains(body, "New field") {
 			t.Error(body)
 		}
@@ -191,28 +261,35 @@ func TestFCMTransport(t *testing.T) {
 		{404, `{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}`, pushUnregistered},
 		{503, `{}`, pushRetry}, {401, `{}`, pushRetry},
 	} {
-		client := &http.Client{Transport: mockPushTransport(func(r *http.Request) (*http.Response, error) {
-			if r.URL.String() != "https://fcm.googleapis.com/v1/projects/demo/messages:send" || r.Method != "POST" {
-				t.Error(r.URL)
-			}
-			var payload struct {
-				Message struct {
-					Token        string
-					Data         map[string]string
-					Notification any
+		for _, event := range []string{"", "new-game-id"} {
+			client := &http.Client{Transport: mockPushTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != "https://fcm.googleapis.com/v1/projects/demo/messages:send" || r.Method != "POST" {
+					t.Error(r.URL)
 				}
+				var payload struct {
+					Message struct {
+						Token        string
+						Data         map[string]string
+						Notification any
+						Android      map[string]any
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Fatal(err)
+				}
+				m := payload.Message
+				_, collapse := m.Android["collapse_key"]
+				if m.Data["event"] != event || collapse != (event == "") {
+					t.Error("incorrect event or collapse key", m.Android, event)
+				}
+				if m.Token != "test" || m.Data["binding"] != "phone" || m.Data["day"] != "2026-12-15" || len(m.Data["body"]) > 3100 || m.Notification != nil {
+					t.Error("bad envelope")
+				}
+				return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			if got := fcmSender(client, "demo")(context.Background(), pushDevice{Token: "test", Binding: "phone"}, "2026-12-15", strings.Repeat("Gym", 2000), event); got != tc.want {
+				t.Error(got)
 			}
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
-			m := payload.Message
-			if m.Token != "test" || m.Data["binding"] != "phone" || m.Data["day"] != "2026-12-15" || len(m.Data["body"]) > 3100 || m.Notification != nil {
-				t.Error("bad envelope")
-			}
-			return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
-		})}
-		if got := fcmSender(client, "demo")(context.Background(), pushDevice{Token: "test", Binding: "phone"}, "2026-12-15", strings.Repeat("Gym", 2000)); got != tc.want {
-			t.Error(got)
 		}
 	}
 }

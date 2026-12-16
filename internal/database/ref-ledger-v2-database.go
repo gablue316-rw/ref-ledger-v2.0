@@ -1585,6 +1585,7 @@ func UpdateOneGameDoc(parentCtx context.Context, game model.GameDescriptor, dbas
 	if err := prepareGameOfficials(ctx, coll.Database(), &doc, &previous); err != nil {
 		return err
 	}
+	prepareAlert(&previous, &doc)
 	update := bson.M{
 		"$set":   doc,
 		"$unset": bson.M{"referee": "", "u1": "", "u2": "", "eco": ""},
@@ -1608,6 +1609,7 @@ func UpdateOneGameDoc(parentCtx context.Context, game model.GameDescriptor, dbas
 		return ErrConflict
 	}
 
+	gameSaved(ctx, coll, true, doc)
 	trace.Success(map[string]any{"matchedCount": result.MatchedCount, "modifiedCount": result.ModifiedCount, "changedValues": changedGameValues(previous, doc)}, nil)
 	MetricsUpdated(tId, "games", result.ModifiedCount)
 
@@ -1725,6 +1727,7 @@ func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbas
 			MetricsErrors(tId, "games", 1)
 			continue
 		}
+		prepareAlert(nil, &doc)
 		result, err := coll.InsertOne(ctx, doc)
 		if err != nil {
 			trace.Failure(err, map[string]any{
@@ -1735,6 +1738,7 @@ func InsertGameDocs(parentCtx context.Context, game []model.GameDescriptor, dbas
 			return recordsInserted
 		}
 
+		gameSaved(ctx, coll, false, doc)
 		trace.EventWithMongoID(LogLevelInfo, "game.import.item_inserted", "Game import item inserted", map[string]any{
 			"gameId": v.GameId, "association": doc.Association, "sport": doc.Sport,
 			"level": doc.Level, "site": doc.Site, "field": doc.Field,
@@ -2996,6 +3000,7 @@ func (gc *GameCollection) AddWithContext(parentCtx context.Context, tenantId str
 		trace.Failure(err, nil, "failed")
 		return err
 	}
+	prepareAlert(nil, &doc)
 	result, err := gc.Coll.InsertOne(ctx, doc)
 	if err != nil {
 		gc.LastError = err
@@ -3003,6 +3008,7 @@ func (gc *GameCollection) AddWithContext(parentCtx context.Context, tenantId str
 		return fmt.Errorf("insert failed: %w", err)
 	}
 
+	gameSaved(ctx, gc.Coll, false, doc)
 	trace.Success(map[string]any{"savedValues": savedGameValues(doc)}, result.InsertedID)
 	MetricsAdded(tenantId, "games", 1)
 

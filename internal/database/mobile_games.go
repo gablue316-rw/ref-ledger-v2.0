@@ -89,6 +89,7 @@ func WriteMobileGame(ctx context.Context, s MobileGameSnapshot, game *model.Game
 		trace.Failure(err, nil, "failed")
 		return err
 	}
+	prepareAlert(&s.Doc, &doc)
 	result, err := coll.UpdateOne(ctx, SnapshotFilter(s.Filter), bson.M{"$set": doc, "$unset": bson.M{"referee": "", "u1": "", "u2": "", "eco": ""}})
 	if err != nil {
 		trace.Failure(err, nil, "failed")
@@ -98,6 +99,7 @@ func WriteMobileGame(ctx context.Context, s MobileGameSnapshot, game *model.Game
 		trace.Failure(ErrMobileConflict, map[string]any{"matchedCount": result.MatchedCount}, "unmatched")
 		return ErrMobileConflict
 	}
+	gameSaved(ctx, coll, true, doc)
 	trace.Success(map[string]any{"matchedCount": result.MatchedCount, "modifiedCount": result.ModifiedCount, "changedValues": changedGameValues(s.Doc, doc)}, nil)
 	MetricsUpdated(s.Doc.TenantId, "games", result.ModifiedCount)
 	return nil
@@ -123,6 +125,7 @@ func CreateMobileGame(ctx context.Context, tenant string, game model.GameDescrip
 		trace.Failure(err, nil, "failed")
 		return err
 	}
+	prepareAlert(nil, &doc)
 	raw, err := bson.Marshal(doc)
 	if err != nil {
 		trace.Failure(err, nil, "failed")
@@ -141,6 +144,7 @@ func CreateMobileGame(ctx context.Context, tenant string, game model.GameDescrip
 		trace.Failure(err, nil, "failed")
 		return err
 	}
+	gameSaved(ctx, coll, false, doc)
 	trace.Success(map[string]any{"insertedCount": int64(1), "savedValues": savedGameValues(doc)}, result.InsertedID)
 	MetricsAdded(tenant, "games", 1)
 	return nil

@@ -186,6 +186,7 @@ type GameDescriptor struct {
 }
 
 type GameDoc struct {
+	AlertAt      time.Time         `bson:"pendingAlertAt,omitempty" json:"-"`
 	Version      string            `bson:"-" json:"version"`
 	Officials    []GameOfficialDoc `bson:"officials" json:"officials"`
 	GameId       int64             `bson:"gameId,omitempty"`

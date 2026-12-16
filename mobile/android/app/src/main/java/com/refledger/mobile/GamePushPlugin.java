@@ -72,8 +72,12 @@ public class GamePushPlugin extends Plugin {
         SharedPreferences state = prefs(getContext());
         JSObject data = new JSObject();
         data.put("binding", state.getString("binding", ""));
+        NotificationManager manager = getContext().getSystemService(NotificationManager.class);
+        for (String key : state.getAll().keySet()) {
+            if (key.startsWith("alert:")) manager.cancel(key.substring(6), GamePushService.ID);
+        }
         state.edit().clear().apply();
-        getContext().getSystemService(NotificationManager.class).cancel(GamePushService.ID);
+        manager.cancel(GamePushService.ID);
         call.resolve(data);
     }
 }
